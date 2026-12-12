@@ -55,8 +55,10 @@ ue run pie.stop
 - `pie.start` 는 모든 월드에 플레이어 수만큼 PlayerState 가 붙은 폰이 보일 때 끝난다.
 - `pie.press` 는 월드별 이동 거리(`moved_cm`)를 돌려준다. 누르는 동안 상태를 보려면 `press` 를 백그라운드로 돌리고 `props` 를 따로 부른다. MCP 는 동시 호출을 받는다.
 - `pie.sync` 는 정지 뒤 플레이어마다 서버 대비 최대 위치 차이(cm)를 준다.
-- 화면이 필요하면 `pie.capture '{"name":"<이름>","world":1}'`, 영상은 `pie.record_start` 와 `pie.record_stop`.
-- 그 밖의 함수와 인자는 `scripts/ueagent/pie.py`, `scripts/ueagent/assets.py` 를 읽는다.
+- `pie.bones '{"bone":"hand_r","world":1}'` 는 폰과 자식 액터의 모든 스켈레탈 메시에서 그 뼈의 월드 좌표를 준다. 리타깃·부착이 따라오는지 좌표로 본다.
+- 첫 클라이언트 화면은 `pie.capture '{"name":"<이름>"}'` 이다. 엔진 `Agent.Capture` 는 `world` 와 상관없이 첫 PIE 뷰포트만 찍는다.
+- 다른 월드나 정면 외형은 `pie.shot '{"name":"<이름>","player_id":256,"world":2,"angle":30}'` 이다. 보이는 몸(루트 뼈)이 향한 쪽에서 `angle` 만큼 돈 자리에 카메라를 두고 화면 밖에서 렌더한다. 영상은 `pie.record_start` 와 `pie.record_stop`.
+- 그 밖의 함수와 인자는 `scripts/ueagent/` 의 파일을 읽는다.
 
 ## 블루프린트 기본값
 
@@ -64,6 +66,17 @@ ue run pie.stop
 
 - modify, 값 설정, 컴파일, 저장까지 하고 읽은 값을 돌려준다.
 - `/` 로 시작하는 문자열은 에셋으로 불러온다. 블루프린트 에셋은 생성 클래스로 바꾼다.
+- 컴포넌트 값은 `assets.set_component_defaults '{"blueprint":"/Game/<경로>","component":"Body","values":{...}}'` 이다. 서로 기대는 값은 한 번에 넣는다. 컴파일은 값을 다 넣은 뒤 한 번 한다.
+
+## MetaHuman 만들기
+
+```bash
+ue run metahuman.from_preset '{"preset":"/MetaHumanCharacter/Optional/Presets/<이름>","character":"/Game/<폴더>/MHC_<이름>"}'
+ue run metahuman.build '{"character":"/Game/<폴더>/MHC_<이름>","folder":"/Game/<폴더>","name":"<이름>"}'
+```
+
+- `from_preset` 은 복제, 클라우드 얼굴 리그, 텍스처 받기까지 한다(약 30~50초). `build` 는 블루프린트와 메시를 조립한다(약 30초).
+- 저장 용량, 공용 폴더 오류, GASP 리타깃 설정은 LESSONS.md 6절을 본다.
 
 ## 더 볼 것
 

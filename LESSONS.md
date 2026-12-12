@@ -41,6 +41,9 @@
 - WidgetFinder, WidgetExecutor 도구는 인자를 `request` 구조체로 받는다.
 - 에디터 시작 직후에는 일부 도구가 "the Unreal Editor is running a slow task" 로 거부된다. 바뀐 것은 없다. 몇십 초 뒤 다시 부른다.
 - 모듈 캐시: 에디터 Python 은 한 번 import 한 패키지를 들고 있다. 패키지 위치를 옮기면 `importlib.reload` 가 "spec not found" 로 실패한다. 소스를 직접 실행하면 캐시 문제가 없다.
+- MCP 메타 도구 `call_tool` 은 `toolset_name`, `tool_name`, `arguments` 로 나눠 받는다(`ue call call_tool '{"toolset_name":"SceneCaptureToolset.SceneCaptureToolset","tool_name":"ListModes","arguments":{"bIncludeUnavailable":false}}'`). 스키마의 필수 인자는 빼면 거부된다.
+- Python 이 부른 엔진 함수 안에서 블루프린트 스크립트 경고가 나면 Python 에 RuntimeError 로 올라온다. 경고를 낸 블루프린트가 다른 에셋이어도 같다. 예: 컴포넌트에 애님 클래스만 넣고 `compile_blueprint` 를 부르면 미리보기 인스턴스의 애님 블루프린트가 빈 `ComponentTags[0]` 를 읽어 실패한다. 서로 기대는 값은 한 번에 넣고 컴파일한다.
+- 블루프린트 컴포넌트 템플릿은 `SubobjectDataSubsystem.k2_gather_subobject_data_for_blueprint` 로 찾고 `SubobjectDataBlueprintFunctionLibrary.get_associated_object` 로 꺼낸다(`get_object` 는 폐기 예정). 템플릿 이름 끝에 `_GEN_VARIABLE` 이 붙는다.
 
 ## 3. PIE, 네트워크, 입력
 
@@ -54,7 +57,8 @@
 ## 4. 캡처, 렌더, 성능
 
 - AgentMode 가 아닌 화면 밖 캡처 한 장은 TSR 이력이 없어 디더 노이즈가 낀다. AgentMode 의 `Agent.Capture` 와 녹화는 깨끗하다.
-- 콘솔 `Agent.Capture <이름>` 은 `Saved/Agent/<이름>.png` 와 `.json` 을 쓴다. 이름은 `[A-Za-z0-9_.-]` 만 쓴다.
+- 콘솔 `Agent.Capture <이름>` 은 `Saved/Agent/<이름>.png` 와 `.json` 을 쓴다. 이름은 `[A-Za-z0-9_.-]` 만 쓴다. 어느 월드에서 실행해도 첫 게임 뷰포트(`GEngine->GameViewport`)만 찍는다. 두 클라이언트 캡처가 같은 그림으로 나와서 알았다.
+- 다른 PIE 월드, 정해진 카메라는 `SceneCaptureToolset.Capture` 다(월드, 카메라 위치·회전·FOV, 모드 `FinalImage`). 에디터 Python 의 `call_tool` 결과 `image.data` 에 PNG 가 base64 로 온다(`pie.shot`). 시간 누적이 없어 그림자에 점 노이즈가 낀다. 외형 확인에는 충분하다.
 - `-AgentPerf=<초>` 는 `Saved/Agent/<이름>.perf.json` 에 frame, game, render, gpu 의 avg, p50, p95, p99, max(ms)를 쓴다. `ue game` 이 끝나면 한 줄로 요약한다.
 - 성능 실행 중 실제 마우스가 게임 시점을 돌린다. `DefaultViewportMouseCaptureMode=NoCapture` 를 ini 덮어쓰기로 준다(`ue game` 이 한다).
 - 뷰포트 녹화는 `Saved/Recordings` 에 쌓이고 오래된 것부터 지워진다. 남길 영상은 옮긴다.
@@ -77,6 +81,12 @@
 - MetaHuman Creator 와 MetaHumanGenerator 툴셋은 "MetaHuman Creator Core Data" 옵션 콘텐츠(Launcher 의 엔진 옵션)가 있어야 동작한다. 없으면 로그에 `MetaHuman Optional Content folder not found` 가 찍힌다.
 - MetaHuman 툴셋(`metahuman_toolset.metahuman.MetaHumanToolset`)은 만들기, 편집 세션, 체형, 피부 톤, 눈 색만 한다. 게임용 액터 조립은 `MetaHumanCharacterEditorSubsystem` 의 `try_add_object_to_edit` 뒤 `build_meta_human(캐릭터, MetaHumanCharacterEditorBuildParameters)` 다(파이프라인 종류·품질, 출력 경로, 공용 폴더).
 - 얼굴 리그(`request_auto_rigging`)와 고해상도 텍스처(`request_texture_sources`)는 MetaHuman 클라우드 요청이다. Launcher 없이 띄운 에디터도 저장된 로그인을 쓴다. 상태는 `unreal.new_object(unreal.MetaHumanIdentity).is_logged_in_to_service()` 로 본다.
+- 프리셋은 `/MetaHumanCharacter/Optional/Presets/<이름>` 에 29개 있다. 복제만 하면 `build_meta_human` 이 "리깅되지 않음", 이어서 "텍스처 없음"으로 거부한다. 리그와 텍스처를 받은 뒤 빌드한다(`metahuman.from_preset`).
+- MetaHumanCharacter 원본 에셋(`MHC_*`)은 하나에 115~120 MB 다. GitHub 파일 한도 100 MB 를 넘는다. git 에서 빼고, 필요하면 `from_preset` 으로 다시 만든다. 조립 결과(블루프린트와 메시)는 파일마다 50 MB 아래다. 조립 결과는 원본 에셋을 참조하지 않는다.
+- 조립 결과는 플러그인 콘텐츠(`/MetaHumanCharacter/...`)와 Core Data 옵션 콘텐츠(그룸 텍스처, 기본 의상 머티리얼)를 참조한다. 모든 기기에 Core Data 가 있어야 한다.
+- `build_meta_human` 의 `common_folder_path` 에 프로젝트 폴더를 주면 엔진 ControlRig 오류(`Face_ControlBoard_CtrlRig` 의 "Cannot break link ...")로 실패했다. 비워 둔다.
+- 5.9 조립 결과의 컴포넌트는 Face(애님 `ABP_Face`), SkeletalMesh(의상), Body(애님 없음)다. GASP 동작을 입히려면 Body 에 `anim_class=ABP_GenericRetarget` 와 `component_tags=["RTG_UEFN_to_Metahuman_nrw"]`(또는 `_ovw`)를 함께 넣는다. 첫 태그가 리타기터 이름이다. 여성 체형도 `_nrw` 로 손발 뼈가 마네킹을 따라온다(발 0.2 cm, 손은 체형 차이만큼).
+- GASP 스트레이프 모드에서 시선을 돌리면 액터 yaw 는 바로 바뀌지만 보이는 몸은 루트 뼈 오프셋으로 예전 방향을 본다. 몸 방향은 메시 `root` 뼈 회전의 +Y(right vector)로 구한다. 뒤로 걸어도 몸은 돌지 않는다.
 
 ## 7. 셸
 
