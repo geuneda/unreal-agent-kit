@@ -35,7 +35,8 @@ def _component_template(asset, component):
 
 
 def _compile_and_save(asset, blueprint):
-    unreal.BlueprintEditorLibrary.compile_blueprint(asset)
+    if not unreal.BlueprintEditorLibrary.compile_blueprint(asset):
+        raise RuntimeError(f"{blueprint} did not compile, nothing was saved")
     if not unreal.EditorAssetLibrary.save_loaded_asset(asset, only_if_is_dirty=False):
         raise RuntimeError(f"could not save {blueprint}")
 
