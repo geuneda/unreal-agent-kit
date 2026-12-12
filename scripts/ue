@@ -13,14 +13,18 @@ from uekit import project as projects
 USAGE = """usage: ue <command> [args]   (run inside an Unreal project folder, or set UE_PROJECT)
   build [ubt args]           build <Project>Editor, Development
   compdb                     write compile_commands.json for clangd into the project folder
-  editor | stop              start the editor headless (AgentMode) and wait for MCP | stop it
+  editor [--new] [args] | stop [--force] [--instance <pid>:<start>]
+                             start the editor headless (AgentMode) with a memory watchdog and wait for MCP, args go to
+                             a new editor, --new refuses to reuse a running one | stop it (--force also ends ue-launched
+                             editors that do not answer, --instance stops only the instance ue editor printed)
   cmd <args>                 UnrealEditor-Cmd -AgentMode, MCP off, Saved_Batch
   game <args>                -game -AgentMode, MCP off, no mouse capture; prints result and perf
   log [game] [digest args]   engine ue_log_digest.py on the editor log (or the last -game log)
   tools                      list the editor MCP tools
   call <tool> [json]         call one MCP tool
   py <file.py>               run a script in the editor (execute_python)
-  run <module.function> [json]   call a scripts/ueagent helper in the editor"""
+  run <module.function> [json]   call a scripts/ueagent helper in the editor
+  call, py and run take --instance <pid>:<start> first to send only to that editor instance"""
 MCP_OFF = f"-ini:EditorPerProjectUserSettings:{projects.MCP_SECTION}:bAutoStartServer=False"
 NO_MOUSE_CAPTURE = "-ini:Input:[/Script/Engine.InputSettings]:DefaultViewportMouseCaptureMode=NoCapture"
 
@@ -82,6 +86,9 @@ def main():
         print(USAGE)
         return 0 if len(sys.argv) > 1 else 2
     command, args = sys.argv[1], sys.argv[2:]
+    instance = None
+    if command in ("call", "py", "run") and args[:1] == ["--instance"]:
+        instance, args = (args[1] if len(args) > 1 else ""), args[2:]
     if command in ("call", "py", "run") and not args:
         sys.exit(USAGE)
     project = projects.load()
@@ -95,7 +102,12 @@ def main():
         if not projects.MAC:
             sys.exit("`ue editor` and `ue stop` run on macOS only for now")
         from uekit import editor
-        return editor.start(project) if command == "editor" else editor.stop(project)
+        if command == "editor":
+            return editor.start(project, [arg for arg in args if arg != "--new"], new="--new" in args)
+        options = [arg for arg in args if arg != "--force"]
+        if options and (len(options) != 2 or options[0] != "--instance"):
+            sys.exit(USAGE)
+        return editor.stop(project, "--force" in args, options[1] if options else None)
     if command == "cmd":
         return subprocess.call([str(projects.cmd_binary(project)), str(project.uproject), "-AgentMode",
                                 "-saveddirsuffix=Batch", MCP_OFF, *args])
@@ -104,7 +116,8 @@ def main():
     if command == "log":
         return log(project, args)
     if command in ("tools", "call", "py", "run"):
-        return mcp.session(project.mcp_url, project.folder / "Saved" / "MCP", mcp_request(command, args), project.uproject)
+        return mcp.session(project.mcp_url, project.folder / "Saved" / "MCP", mcp_request(command, args), project.uproject,
+                           instance)
     sys.exit(USAGE)
 
 
