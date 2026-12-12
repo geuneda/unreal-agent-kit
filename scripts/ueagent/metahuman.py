@@ -32,20 +32,27 @@ async def _build_errors():
                            maxEntries=0, logFilePath="", maxCharsPerEntry=300)
 
 
+def _rig(subsystem, asset, rig_type):
+    subsystem.request_auto_rigging(asset, unreal.MetaHumanCharacterAutoRiggingRequestParams(
+        rig_type=getattr(unreal.MetaHumanRigType, rig_type), report_progress=False, blocking=True))
+
+
 async def from_preset(preset, character, rig_type="JOINTS_ONLY", resume=False):
     library = unreal.EditorAssetLibrary
-    if library.does_asset_exist(character):
-        if not resume:
-            raise ValueError(f"{character} already exists, pass resume=true to finish rigging and textures on it")
-    elif library.duplicate_asset(preset, character) is None:
+    fresh = not library.does_asset_exist(character)
+    if not fresh and not resume:
+        raise ValueError(f"{character} already exists, pass resume=true to finish rigging and textures on it")
+    if fresh and library.duplicate_asset(preset, character) is None:
         raise ValueError(f"could not copy {preset} to {character}")
     asset, subsystem, added = _open(character)
     try:
         started = time.time()
-        if not subsystem.can_build_meta_human(asset, False):
-            subsystem.request_auto_rigging(asset, unreal.MetaHumanCharacterAutoRiggingRequestParams(
-                rig_type=getattr(unreal.MetaHumanRigType, rig_type), report_progress=False, blocking=True))
+        if fresh:
+            _rig(subsystem, asset, rig_type)
+        if not asset.get_editor_property("has_high_resolution_textures"):
             subsystem.request_texture_sources(asset, unreal.MetaHumanCharacterTextureRequestParams(report_progress=False, blocking=True))
+        if not fresh and not subsystem.can_build_meta_human(asset, False):
+            _rig(subsystem, asset, rig_type)
         _buildable(asset, subsystem)
         if not library.save_asset(character, only_if_is_dirty=False):
             raise RuntimeError(f"could not save {character}")
