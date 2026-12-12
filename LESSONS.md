@@ -54,7 +54,7 @@
 - `InputToolset.ApplyInput`: 항목마다 액션(`refPath`)이나 키(`keyName`)와 0 이 아닌 값을 준다. `durationSeconds` 동안 누르고 뗀 뒤 끝난다. 다른 프로세스의 PIE 클라이언트에는 닿지 않는다(`run_under_one_process`). 화면 밖 PIE 에서 WidgetExecutor 키 입력은 게임 입력까지 가지 않았다.
 - MCP 는 동시 호출을 받는다. 입력을 누른 채 상태를 읽으려면 입력 호출을 백그라운드로 두고 읽기 호출을 따로 보낸다.
 - 같은 에디터에서 PIE 를 다시 시작하면 PlayerId 가 이어서 늘어난다(256, 257 다음 실행은 258, 259). PlayerId 로 고르는 값은 실행마다 달라진다. 검증은 `pie.state` 의 실제 값으로 한다.
-- 뼈 좌표: `does_socket_exist`, `get_socket_location`, `get_bone_transform(이름)` 은 모두 같은 이름의 소켓을 먼저 찾는다(`GetBoneTransform` 이 `GetSocketTransform` 을 부른다). 컴포넌트의 런타임 소켓 오버라이드도 먼저 적용된다. 뼈만 읽으려면 `transform_from_bone_space(이름, Vector(), Rotator())` 를 쓴다. 뼈 인덱스로 계산하고 리더 포즈를 따른다. 리더에 없는 뼈는 원점이 나온다. `pie.bones` 는 이때 `[0, 0, 0]` 을 정상 좌표처럼 준다(고치지 않은 한계).
+- 뼈 좌표: `does_socket_exist`, `get_socket_location`, `get_bone_transform(이름)` 은 모두 같은 이름의 소켓을 먼저 찾는다(`GetBoneTransform` 이 `GetSocketTransform` 을 부른다). 컴포넌트의 런타임 소켓 오버라이드도 먼저 적용된다. 뼈만 읽으려면 `transform_from_bone_space(이름, Vector(), Rotator())` 를 쓴다. 뼈 인덱스로 계산하고 리더 포즈를 따른다. 리더에 없는 뼈는 원점이 나온다. `pie.bones` 는 이때 `location: null` 과 이유를 준다.
 
 ## 4. 캡처, 렌더, 성능
 
@@ -85,11 +85,11 @@
 - 얼굴 리그(`request_auto_rigging`)와 고해상도 텍스처(`request_texture_sources`)는 MetaHuman 클라우드 요청이다. Launcher 없이 띄운 에디터도 저장된 로그인을 쓴다. 상태는 `unreal.new_object(unreal.MetaHumanIdentity).is_logged_in_to_service()` 로 본다.
 - 프리셋은 `/MetaHumanCharacter/Optional/Presets/<이름>` 에 29개 있다. 복제만 하면 `build_meta_human` 이 "리깅되지 않음", 이어서 "텍스처 없음"으로 거부한다. 리그와 텍스처를 받은 뒤 빌드한다(`metahuman.from_preset`).
 - `build_meta_human` 은 결과를 돌려주지 않는다. 실패는 로그로만 알린다(`LogMetaHumanCharacterEditor: Error:`, 메시지 로그 `MetaHuman` 이 출력 로그에 `MetaHuman: Error:` 로 복사된다). 액터 블루프린트를 먼저 쓰고 기존 블루프린트를 재사용하므로 컴포넌트 검사로는 재빌드 실패를 못 잡는다. 호출 전후로 `FLUSHLOG` 뒤 `Engine.LogSubsystem.GetLogEntries`(pattern)로 오류 줄 수를 비교한다. 엔진 호출 중 블루프린트 오류는 Python 예외로 따로 올라온다(공용 폴더 오류는 MetaHuman 로그로는 "성공"이었다). 생성 블루프린트의 컴파일 실패는 메시지 로그에 Warning 으로만 남으므로 저장 전에 `BP_<이름>` 을 컴파일해 본다. 리그·텍스처 클라우드 요청의 실패도 `CS_Fail` 알림이 `LogMetaHumanCharacterEditor: Error:` 를 남겨서 같은 방법으로 잡는다.
-- 리그 상태(`GetRiggingState`)는 Python 에 없다. 고해상도 텍스처 여부는 `get_editor_property("has_high_resolution_textures")` 로 읽는다(메서드처럼 부르면 TypeError). 이 표시는 얼굴이나 몸 텍스처 한쪽만 받아도 true 가 되므로 완료 판정에 쓰지 않는다. `can_build_meta_human` 은 리그와 이 표시를 함께 본다. 리그를 다시 요청하면 기존 얼굴 DNA(블렌드셰이프 포함)를 바꾼다. 그래서 `from_preset` 의 `resume` 은 텍스처를 다시 받고, 오류 없이 받은 뒤에도 빌드할 수 없을 때만 리그를 요청한다.
-- 키트의 한계(2026-12-12 리뷰에서 확인, 고치지 않음):
-  - `from_preset` 이 텍스처 오류로 멈춘 뒤 같은 에디터에서 바로 `build` 하면, 받은 쪽 텍스처만 들고 조립된다. 엔진이 빠진 몸 텍스처를 기본값으로 채운다. 실패하면 `resume` 으로 다시 받는다.
-  - 에디터 설정 Save on Compile 이 Always 면 엔진이 조립 중 생성 블루프린트를 컴파일하면서 저장한다. `build` 의 "저장하지 않음" 은 기본값(Never)일 때만 맞다.
-  - `build` 의 `name` 을 비우면 엔진은 캐릭터 에셋 이름을 쓰지만 키트는 `BP_` 를 찾아 실패한다. 이름을 늘 준다.
+- 리그 상태(`GetRiggingState`)는 Python 에 없다. 고해상도 텍스처 여부는 `get_editor_property("has_high_resolution_textures")` 로 읽는다(메서드처럼 부르면 TypeError). 이 표시는 얼굴이나 몸 텍스처 한쪽만 받아도 true 가 되므로 완료 판정에 쓰지 않는다. `can_build_meta_human` 은 리그와 이 표시를 함께 본다. 빠진 텍스처를 그대로 조립하면 엔진이 몸 텍스처를 기본값으로 채운다.
+- 텍스처 완료 판정: `synthesized_face_textures_info` 와 `high_res_body_textures_info`(저장되는 정보)의 `size_x` 를 `skin_settings.desired_texture_sources_resolutions` 와 비교한다. 엔진 `NeedsToDownloadTextureSources` 와 같은 8종(얼굴 basecolor·normal·cavity·animated CM1, 몸 basecolor·normal·cavity·underwear mask)이다. 해상도 enum 값이 픽셀 수다(`RES2K.value == 2048`). 프리셋은 얼굴 1024 에 몸 정보가 없다. `from_preset` 은 텍스처가 다 받아진 뒤에만 리그 누락을 판단하고, `build` 는 빠진 텍스처가 있으면 시작하지 않는다.
+- 리그를 다시 요청하면 기존 얼굴 DNA(블렌드셰이프 포함)를 바꾼다. 리그된 캐릭터를 재개해도 다시 리깅하지 않게 한다.
+- 에디터 설정 Save on Compile 이 Always 나 On Success 면 엔진이 조립 중 생성 블루프린트를 컴파일하면서 저장한다. `BlueprintEditorSettings` 는 Python 에 노출되지 않고 리플렉션 `get_editor_property` 로도 못 읽는다. 값은 ini(`EditorPerProjectUserSettings`, 섹션 `[/Script/BlueprintGraph.BlueprintEditorSettings]` 의 `SaveOnCompile`, 기본 `SoC_Never`)에서 읽는다. `build` 는 Never 가 아니면 시작하지 않는다.
+- `build_meta_human` 에 이름(`name_override`)을 비우면 엔진은 캐릭터 에셋 이름을 쓴다(`BP_MHC_<이름>`). `build` 도 같은 이름으로 결과를 찾는다.
 - `try_add_object_to_edit` 로 등록한 캐릭터는 끝나면 `remove_object_to_edit` 로 푼다. 등록은 편집 데이터와 얼굴 텍스처 합성 모델을 에디터에 붙잡아 둔다.
 - `BlueprintEditorLibrary.compile_blueprint` 는 성공 여부(bool)를 돌려준다. 실패면 저장하지 않는다.
 - MetaHumanCharacter 원본 에셋(`MHC_*`)은 하나에 115~120 MB 다. GitHub 파일 한도 100 MB 를 넘는다. git 에서 빼고, 필요하면 `from_preset` 으로 다시 만든다. 조립 결과(블루프린트와 메시)는 파일마다 50 MB 아래다. 조립 결과는 원본 에셋을 참조하지 않는다.
