@@ -1,6 +1,7 @@
 import re
 import time
 
+import mhpkg
 import unreal
 
 METAHUMAN_ERRORS = r"(LogMetaHumanCharacterEditor|MetaHuman): Error:"
@@ -16,6 +17,7 @@ BODY_SOURCES = {
     "CHEST_UNDERWEAR_BASECOLOR": "body_albedo", "CHEST_UNDERWEAR_NORMAL": "body_normal",
 }
 SAVE_ON_COMPILE_LINE = r"(^|\])SoC_\w+\s*$"
+IMPORT_PROBLEMS = r"LogMetaHumanSDK: (Error:|Warning: Failed to find expected file)|LogSavePackage: Error:"
 
 
 async def call_tool(name, **_arguments):
@@ -139,6 +141,153 @@ async def build(character, folder, name="", pipeline="OPTIMIZED", quality="MEDIU
             raise RuntimeError(f"could not save {output}")
         assets = unreal.AssetRegistryHelpers.get_asset_registry().get_assets_by_path(output, True)
         return {"blueprint": blueprint_path, "assets": len(assets), "seconds": round(time.time() - started, 1)}
+    finally:
+        if added:
+            subsystem.remove_object_to_edit(asset)
+
+
+async def set_body(character, reference, tolerance=5.0):
+    asset, subsystem, added = _open(character)
+    try:
+        source, _, source_added = _open(reference)
+        try:
+            constraints = list(subsystem.get_body_constraints(source))
+            for constraint in constraints:
+                constraint.set_editor_property("is_active", True)
+            subsystem.set_body_constraints(asset, constraints)
+            subsystem.commit_body_state(asset)
+            if not subsystem.compare_body_state(asset, source, tolerance):
+                raise RuntimeError(f"the body of {character} still differs from {reference} after copying its measurements")
+            if not unreal.EditorAssetLibrary.save_asset(character, only_if_is_dirty=False):
+                raise RuntimeError(f"could not save {character}")
+            return {"character": character, "body": reference, "buildable": subsystem.can_build_meta_human(asset, False)}
+        finally:
+            if source_added:
+                subsystem.remove_object_to_edit(source)
+    finally:
+        if added:
+            subsystem.remove_object_to_edit(asset)
+
+
+def _wardrobe_items(folder):
+    registry = unreal.AssetRegistryHelpers.get_asset_registry()
+    return [str(data.package_name) for data in registry.get_assets_by_path(folder, True)
+            if str(data.asset_class_path.asset_name) == "MetaHumanWardrobeItem"]
+
+
+def _package_map(file, destination, expected=None):
+    pairs, found = mhpkg.read(file)
+    if expected is not None and found != expected:
+        raise RuntimeError(f"{file} is not the checked package (fingerprint {found}, expected {expected})")
+    return {f"{destination}/{relative}": original for relative, original in pairs}, found
+
+
+def _missing_assets(expected):
+    return [path for path in expected if not unreal.EditorAssetLibrary.does_asset_exist(path)]
+
+
+def _package_problems(mapping):
+    registry = unreal.AssetRegistryHelpers.get_asset_registry()
+    options = unreal.AssetRegistryDependencyOptions(include_soft_package_references=True, include_hard_package_references=True)
+    hard_only = unreal.AssetRegistryDependencyOptions(include_soft_package_references=False, include_hard_package_references=True)
+    missing = _missing_assets(mapping)
+    dependencies = {path: registry.get_dependencies(path, options) for path in mapping if path not in missing}
+    hard = {str(name).lower() for path in dependencies for name in registry.get_dependencies(path, hard_only) or []}
+    moved = {source.lower() for path, source in mapping.items() if source.lower() != path.lower()}
+    found = {str(name).lower(): str(name) for names in dependencies.values() if names for name in names}
+    lowered = {path: {str(name).lower() for name in names} for path, names in dependencies.items() if names}
+    errors = {"missing assets": missing,
+              "assets the registry does not know": [path for path, names in dependencies.items() if names is None],
+              "references to original package paths": sorted(found[key] for key in found.keys() & moved)}
+    dangling = {name: {"kind": "hard" if key in hard else "soft", "from": sorted(path for path, names in lowered.items() if key in names)}
+                for key, name in sorted(found.items()) if key not in moved and not key.startswith("/script/")
+                and not registry.get_assets_by_package_name(name)}
+    return errors, dangling
+
+
+def _describe(problems):
+    return "; ".join(f"{len(paths)} {kind} (first: {paths[:3]})" for kind, paths in problems.items() if paths)
+
+
+async def verify_package(file, destination, wardrobe_items=(), expected=None, allowed_missing=()):
+    mapping, _ = _package_map(file, destination, expected)
+    targets = {path.lower() for path in mapping}
+    present = {path.lower() for path in _wardrobe_items(destination)}
+    required = [f"{destination}/{item}" for item in wardrobe_items]
+    allowed = {path.lower() for path in allowed_missing}
+    errors, dangling = _package_problems(mapping)
+    found = {**errors,
+             "references to packages that neither the package nor the project has":
+                 [f"{name} ({info['kind']} from {info['from']})" for name, info in dangling.items() if name.lower() not in allowed],
+             "required paths missing from the package": [path for path in required if path.lower() not in targets],
+             "required paths that are not wardrobe items": [path for path in required if path.lower() not in present]}
+    problems = _describe(found) if mapping else "the package lists no assets"
+    if problems:
+        raise RuntimeError(f"{destination} does not match {file}: {problems}")
+    return {"destination": destination, "assets": len(mapping),
+            "allowed missing references": {name: info for name, info in dangling.items() if name.lower() in allowed}}
+
+
+async def import_package(file, destination, force=False, expected=None):
+    mapping, found = _package_map(file, destination, expected)
+    if not mapping:
+        raise ValueError(f"{file} holds no assets")
+    if not force and not _describe(_package_problems(mapping)[0]):
+        return {"destination": destination, "assets": len(mapping), "wardrobe_items": _wardrobe_items(destination), "skipped": True}
+    damaged = mhpkg.damaged(file, found)
+    if damaged:
+        raise RuntimeError(f"{file} is damaged (first bad entry {damaged}), nothing was imported")
+    task = unreal.AssetImportTask()
+    task.set_editor_property("filename", file)
+    task.set_editor_property("destination_path", destination)
+    task.set_editor_property("automated", True)
+    task.set_editor_property("replace_existing", True)
+    task.set_editor_property("save", True)
+    known = len(await _log_lines(IMPORT_PROBLEMS))
+    started = time.time()
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+    logged = (await _log_lines(IMPORT_PROBLEMS))[known:]
+    imported = list(task.get_editor_property("imported_object_paths") or [])
+    missing = _missing_assets(mapping)
+    if logged or not imported or missing or not _wardrobe_items(destination):
+        raise RuntimeError(f"{file} into {destination}: {len(logged)} import or save errors (first: {logged[:3]}), "
+                           f"{len(imported)} objects reported imported by the engine, "
+                           f"{len(missing)} of {len(mapping)} assets missing (first: {missing[:3]}), see LogMetaHumanSDK")
+    return {"destination": destination, "assets": len(mapping), "wardrobe_items": _wardrobe_items(destination),
+            "seconds": round(time.time() - started, 1), "next": "restart the editor, then run verify_package"}
+
+
+def _wear(collection, slot, path):
+    item = unreal.load_asset(path)
+    if not isinstance(item, unreal.MetaHumanWardrobeItem):
+        raise ValueError(f"no MetaHuman wardrobe item at {path}")
+    known = [key for key in collection.get_item_keys_for_wardrobe_item(item) if str(collection.get_item_slot_name(key)) == slot]
+    if known:
+        return known[0]
+    key = collection.try_add_item_from_wardrobe_item(slot, item)
+    if key is None:
+        raise RuntimeError(f"could not add {path} to the {slot} slot")
+    return key
+
+
+async def dress(character, slots):
+    asset, subsystem, added = _open(character)
+    try:
+        collection = asset.get_editor_property("internal_collection")
+        instance = collection.get_default_instance()
+        for slot, value in slots.items():
+            if isinstance(value, str):
+                instance.set_single_slot_selection(slot, _wear(collection, slot, value) if value else unreal.MetaHumanPaletteItemKey())
+                continue
+            instance.set_single_slot_selection(slot, unreal.MetaHumanPaletteItemKey())
+            for path in value:
+                selection = unreal.MetaHumanPipelineSlotSelection(slot_name=slot, selected_item=_wear(collection, slot, path))
+                if not instance.try_add_slot_selection(selection):
+                    raise RuntimeError(f"could not wear {path} in the {slot} slot")
+        if not unreal.EditorAssetLibrary.save_asset(character, only_if_is_dirty=False):
+            raise RuntimeError(f"could not save {character}")
+        names = [str(s.get_editor_property("slot_name")) for s in instance.get_slot_selections()]
+        return {"character": character, "slots": {name: names.count(name) for name in sorted(set(names))}}
     finally:
         if added:
             subsystem.remove_object_to_edit(asset)
