@@ -75,7 +75,9 @@ ue run metahuman.from_preset '{"preset":"/MetaHumanCharacter/Optional/Presets/<�
 ue run metahuman.build '{"character":"/Game/<폴더>/MHC_<이름>","folder":"/Game/<폴더>","name":"<이름>"}'
 ```
 
-- `from_preset` 은 복제, 클라우드 얼굴 리그, 텍스처 받기까지 한다(약 30~50초). `build` 는 블루프린트와 메시를 조립한다(약 30초).
+- 준비: 프로젝트에서 `MetaHumanCharacter`(MetaHuman Creator) 플러그인을 켜고 에디터를 다시 시작한다. 엔진 옵션 "MetaHuman Creator Core Data" 를 설치한다. 에디터가 MetaHuman 클라우드에 로그인돼 있어야 한다(LESSONS.md 6절).
+- `from_preset` 은 복제, 클라우드 얼굴 리그, 텍스처 받기까지 한다(약 30~50초). 대상이 이미 있으면 멈춘다. 끊긴 작업을 이으려면 `"resume":true` 를 준다.
+- `build` 는 블루프린트와 메시를 조립한다(약 30초). 엔진이 MetaHuman 오류를 로그에 남기면 저장하지 않고 실패한다.
 - 저장 용량, 공용 폴더 오류, GASP 리타깃 설정은 LESSONS.md 6절을 본다.
 
 ## 더 볼 것
