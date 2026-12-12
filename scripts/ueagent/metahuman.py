@@ -1,12 +1,20 @@
-import glob
-import os
 import time
 
 import unreal
 
 METAHUMAN_ERRORS = r"(LogMetaHumanCharacterEditor|MetaHuman): Error:"
-FACE_SOURCES = {"face_albedo": "BASECOLOR", "face_normal": "NORMAL", "face_cavity": "CAVITY", "face_animated_maps": "BASECOLOR_ANIMATED_CM1"}
-BODY_SOURCES = {"body_albedo": "BODY_BASECOLOR", "body_normal": "BODY_NORMAL", "body_cavity": "BODY_CAVITY", "body_masks": "BODY_UNDERWEAR_MASK"}
+FACE_SOURCES = {
+    "BASECOLOR": "face_albedo", "NORMAL": "face_normal", "CAVITY": "face_cavity",
+    "BASECOLOR_ANIMATED_CM1": "face_animated_maps", "BASECOLOR_ANIMATED_CM2": "face_animated_maps", "BASECOLOR_ANIMATED_CM3": "face_animated_maps",
+    "NORMAL_ANIMATED_WM1": "face_animated_maps", "NORMAL_ANIMATED_WM2": "face_animated_maps", "NORMAL_ANIMATED_WM3": "face_animated_maps",
+}
+BODY_SOURCES = {
+    "BODY_BASECOLOR": "body_albedo", "BODY_NORMAL": "body_normal", "BODY_CAVITY": "body_cavity",
+    "BODY_UNDERWEAR_BASECOLOR": "body_albedo", "BODY_UNDERWEAR_NORMAL": "body_normal", "BODY_UNDERWEAR_MASK": "body_masks",
+    "CHEST_BASECOLOR": "body_albedo", "CHEST_NORMAL": "body_normal", "CHEST_CAVITY": "body_cavity",
+    "CHEST_UNDERWEAR_BASECOLOR": "body_albedo", "CHEST_UNDERWEAR_NORMAL": "body_normal",
+}
+SAVE_ON_COMPILE_LINE = r"\]SoC_\w+\s*$"
 
 
 async def call_tool(name, **_arguments):
@@ -34,16 +42,29 @@ def _missing_textures(asset):
     wanted = asset.get_editor_property("skin_settings").get_editor_property("desired_texture_sources_resolutions")
     face = asset.get_editor_property("synthesized_face_textures_info")
     body = asset.get_editor_property("high_res_body_textures_info")
-    sources = ([(face, getattr(unreal.FaceTextureType, key), field) for field, key in FACE_SOURCES.items()]
-               + [(body, getattr(unreal.BodyTextureType, key), field) for field, key in BODY_SOURCES.items()])
-    return [field for info, key, field in sources
+    sources = ([(face, name, getattr(unreal.FaceTextureType, name), field) for name, field in FACE_SOURCES.items()]
+               + [(body, name, getattr(unreal.BodyTextureType, name), field) for name, field in BODY_SOURCES.items()])
+    return [name for info, name, key, field in sources
             if key not in info or info[key].get_editor_property("size_x") != wanted.get_editor_property(field).value]
 
 
-async def _errors():
+async def _log_lines(pattern):
     unreal.SystemLibrary.execute_console_command(None, "FLUSHLOG")
-    return await call_tool("Engine.LogSubsystem.GetLogEntries", logCategory="", pattern=METAHUMAN_ERRORS,
+    return await call_tool("Engine.LogSubsystem.GetLogEntries", logCategory="", pattern=pattern,
                            maxEntries=0, logFilePath="", maxCharsPerEntry=300)
+
+
+async def _errors():
+    return await _log_lines(METAHUMAN_ERRORS)
+
+
+async def _save_on_compile():
+    known = len(await _log_lines(SAVE_ON_COMPILE_LINE))
+    unreal.SystemLibrary.execute_console_command(None, "GET BlueprintEditorSettings SaveOnCompile")
+    lines = (await _log_lines(SAVE_ON_COMPILE_LINE))[known:]
+    if not lines:
+        raise RuntimeError("could not read Save on Compile from the editor, nothing was built")
+    return lines[-1].rsplit("]", 1)[1].strip()
 
 
 async def _fail_on_new_errors(known, step):
@@ -89,25 +110,8 @@ async def from_preset(preset, character, rig_type="JOINTS_ONLY", resume=False):
             subsystem.remove_object_to_edit(asset)
 
 
-def _save_on_compile():
-    value = "SoC_Never"
-    config = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_config_dir())
-    saved = unreal.Paths.convert_relative_path_to_full(unreal.Paths.generated_config_dir())
-    paths = [os.path.join(config, "DefaultEditorPerProjectUserSettings.ini"),
-             *sorted(glob.glob(os.path.join(saved, "*Editor", "EditorPerProjectUserSettings.ini")))]
-    for path in [path for path in paths if os.path.exists(path)]:
-        section = ""
-        with open(path, encoding="utf-8", errors="replace") as file:
-            for line in (line.strip() for line in file):
-                if line.startswith("["):
-                    section = line
-                elif section == "[/Script/BlueprintGraph.BlueprintEditorSettings]" and line.startswith("SaveOnCompile="):
-                    value = line.split("=", 1)[1]
-    return value
-
-
 async def build(character, folder, name="", pipeline="OPTIMIZED", quality="MEDIUM", common_folder=""):
-    save_on_compile = _save_on_compile()
+    save_on_compile = await _save_on_compile()
     if save_on_compile != "SoC_Never":
         raise RuntimeError(f"Save on Compile is {save_on_compile}, so the engine would save the generated blueprint before it is checked. "
                            "Set Editor Preferences > Blueprint Editor > Compiler > Save on Compile to Never and build again")
