@@ -185,6 +185,9 @@ async def press(action=None, key=None, value=1.0, seconds=0.5, world=1, settle=1
 
 
 def _bone_world(mesh, bone):
+    leader = mesh.get_editor_property("leader_pose_component")
+    if mesh.get_bone_index(bone) < 0 or (leader and leader.get_bone_index(bone) < 0):
+        return None
     return mesh.transform_from_bone_space(bone, unreal.Vector(), unreal.Rotator())
 
 
@@ -197,9 +200,12 @@ async def bones(bone, world=1, player_id=None):
                            for component in pawn.get_components_by_class(unreal.ChildActorComponent)]
         for owner in [actor for actor in owners if actor]:
             for mesh in owner.get_components_by_class(unreal.SkeletalMeshComponent):
-                if mesh.get_bone_index(bone) >= 0:
-                    rows.append({"player_id": _player_id(pawn), "owner": owner.get_class().get_name(),
-                                 "component": mesh.get_name(), "location": _vector(_bone_world(mesh, bone)[0])})
+                if mesh.get_bone_index(bone) < 0:
+                    continue
+                pose = _bone_world(mesh, bone)
+                row = {"player_id": _player_id(pawn), "owner": owner.get_class().get_name(),
+                       "component": mesh.get_name(), "location": _vector(pose[0]) if pose else None}
+                rows.append(row if pose else {**row, "reason": "the leader pose mesh has no such bone"})
     return rows
 
 
@@ -219,9 +225,10 @@ async def capture(name, world=1, timeout=20.0):
 
 def _facing_yaw(pawn):
     mesh = pawn.get_editor_property("mesh") if isinstance(pawn, unreal.Character) else None
-    if mesh is None or mesh.get_bone_index("root") < 0:
+    pose = _bone_world(mesh, "root") if mesh else None
+    if pose is None:
         return pawn.get_actor_rotation().yaw
-    right = unreal.MathLibrary.get_right_vector(_bone_world(mesh, "root")[1])
+    right = unreal.MathLibrary.get_right_vector(pose[1])
     return math.degrees(math.atan2(right.y, right.x))
 
 
