@@ -1,8 +1,12 @@
+import glob
+import os
 import time
 
 import unreal
 
 METAHUMAN_ERRORS = r"(LogMetaHumanCharacterEditor|MetaHuman): Error:"
+FACE_SOURCES = {"face_albedo": "BASECOLOR", "face_normal": "NORMAL", "face_cavity": "CAVITY", "face_animated_maps": "BASECOLOR_ANIMATED_CM1"}
+BODY_SOURCES = {"body_albedo": "BODY_BASECOLOR", "body_normal": "BODY_NORMAL", "body_cavity": "BODY_CAVITY", "body_masks": "BODY_UNDERWEAR_MASK"}
 
 
 async def call_tool(name, **_arguments):
@@ -24,6 +28,16 @@ def _open(character_path):
 def _buildable(character, subsystem):
     if not subsystem.can_build_meta_human(character, True):
         raise RuntimeError(f"{character.get_name()} cannot be built yet, the reason is in the editor log (LogMetaHumanCharacterEditor)")
+
+
+def _missing_textures(asset):
+    wanted = asset.get_editor_property("skin_settings").get_editor_property("desired_texture_sources_resolutions")
+    face = asset.get_editor_property("synthesized_face_textures_info")
+    body = asset.get_editor_property("high_res_body_textures_info")
+    sources = ([(face, getattr(unreal.FaceTextureType, key), field) for field, key in FACE_SOURCES.items()]
+               + [(body, getattr(unreal.BodyTextureType, key), field) for field, key in BODY_SOURCES.items()])
+    return [field for info, key, field in sources
+            if key not in info or info[key].get_editor_property("size_x") != wanted.get_editor_property(field).value]
 
 
 async def _errors():
@@ -57,10 +71,13 @@ async def from_preset(preset, character, rig_type="JOINTS_ONLY", resume=False):
         if fresh:
             _rig(subsystem, asset, rig_type)
             await _fail_on_new_errors(known_errors, "auto-rigging")
-        subsystem.request_texture_sources(asset, unreal.MetaHumanCharacterTextureRequestParams(report_progress=False, blocking=True))
-        await _fail_on_new_errors(known_errors, "texture download")
-        textured = asset.get_editor_property("has_high_resolution_textures")
-        if not fresh and textured and not subsystem.can_build_meta_human(asset, False):
+        if fresh or _missing_textures(asset):
+            subsystem.request_texture_sources(asset, unreal.MetaHumanCharacterTextureRequestParams(report_progress=False, blocking=True))
+            await _fail_on_new_errors(known_errors, "texture download")
+        missing = _missing_textures(asset)
+        if missing:
+            raise RuntimeError(f"texture sources are still missing after the download: {missing}, nothing was saved")
+        if not fresh and not subsystem.can_build_meta_human(asset, False):
             _rig(subsystem, asset, rig_type)
             await _fail_on_new_errors(known_errors, "auto-rigging")
         _buildable(asset, subsystem)
@@ -72,9 +89,34 @@ async def from_preset(preset, character, rig_type="JOINTS_ONLY", resume=False):
             subsystem.remove_object_to_edit(asset)
 
 
-async def build(character, folder, name, pipeline="OPTIMIZED", quality="MEDIUM", common_folder=""):
+def _save_on_compile():
+    value = "SoC_Never"
+    config = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_config_dir())
+    saved = unreal.Paths.convert_relative_path_to_full(unreal.Paths.generated_config_dir())
+    paths = [os.path.join(config, "DefaultEditorPerProjectUserSettings.ini"),
+             *sorted(glob.glob(os.path.join(saved, "*Editor", "EditorPerProjectUserSettings.ini")))]
+    for path in [path for path in paths if os.path.exists(path)]:
+        section = ""
+        with open(path, encoding="utf-8", errors="replace") as file:
+            for line in (line.strip() for line in file):
+                if line.startswith("["):
+                    section = line
+                elif section == "[/Script/BlueprintGraph.BlueprintEditorSettings]" and line.startswith("SaveOnCompile="):
+                    value = line.split("=", 1)[1]
+    return value
+
+
+async def build(character, folder, name="", pipeline="OPTIMIZED", quality="MEDIUM", common_folder=""):
+    save_on_compile = _save_on_compile()
+    if save_on_compile != "SoC_Never":
+        raise RuntimeError(f"Save on Compile is {save_on_compile}, so the engine would save the generated blueprint before it is checked. "
+                           "Set Editor Preferences > Blueprint Editor > Compiler > Save on Compile to Never and build again")
     asset, subsystem, added = _open(character)
     try:
+        name = name or asset.get_name()
+        missing = _missing_textures(asset)
+        if missing:
+            raise RuntimeError(f"{character} is missing texture sources {missing}, run from_preset with resume=true")
         _buildable(asset, subsystem)
         known_errors = len(await _errors())
         started = time.time()
