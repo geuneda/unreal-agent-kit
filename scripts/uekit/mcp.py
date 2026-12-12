@@ -100,6 +100,7 @@ def _identity(url, state, post):
                        "params": {"name": "call_tool", "arguments": python_call(IDENTITY_SCRIPT)[1]}}, state)
     result = _result(reply)
     texts = _texts(result)
+    state["identity_answer"] = " ".join(texts)[:300]
     if result.get("isError") or len(texts) != 1:
         return None
     try:
@@ -161,8 +162,10 @@ def session(url, media_folder, request, uproject):
             print(json.dumps(reply.get("result", reply), ensure_ascii=False, indent=1))
             return 0
         identity = _identity(url, state, _post)
-        if identity is None or Path(identity["project"]).resolve() != uproject:
-            sys.exit(f"the editor on {url} has {identity['project'] if identity else 'an unknown project'} open, not {uproject}")
+        if identity is None:
+            sys.exit(f"the editor on {url} did not report its project, so nothing was sent. It answered: {state.get('identity_answer')}")
+        if Path(identity["project"]).resolve() != uproject:
+            sys.exit(f"the editor on {url} has {identity['project']} open, not {uproject}")
         name, arguments = request
         reply = _post(url, {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                             "params": {"name": name, "arguments": arguments}}, state)
