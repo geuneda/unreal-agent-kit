@@ -54,7 +54,7 @@
 - `InputToolset.ApplyInput`: 항목마다 액션(`refPath`)이나 키(`keyName`)와 0 이 아닌 값을 준다. `durationSeconds` 동안 누르고 뗀 뒤 끝난다. 다른 프로세스의 PIE 클라이언트에는 닿지 않는다(`run_under_one_process`). 화면 밖 PIE 에서 WidgetExecutor 키 입력은 게임 입력까지 가지 않았다.
 - MCP 는 동시 호출을 받는다. 입력을 누른 채 상태를 읽으려면 입력 호출을 백그라운드로 두고 읽기 호출을 따로 보낸다.
 - 같은 에디터에서 PIE 를 다시 시작하면 PlayerId 가 이어서 늘어난다(256, 257 다음 실행은 258, 259). PlayerId 로 고르는 값은 실행마다 달라진다. 검증은 `pie.state` 의 실제 값으로 한다.
-- 뼈 좌표는 `get_bone_index` 로 뼈인지 확인하고 `get_bone_transform` 으로 읽는다. `does_socket_exist`, `get_socket_location` 은 같은 이름의 소켓을 먼저 찾아 오프셋이 섞인다.
+- 뼈 좌표: `does_socket_exist`, `get_socket_location`, `get_bone_transform(이름)` 은 모두 같은 이름의 소켓을 먼저 찾는다(`GetBoneTransform` 이 `GetSocketTransform` 을 부른다). `get_bone_index` 로 뼈인지 보고, 메시 에셋의 `find_socket(이름)` 으로 같은 이름의 소켓이 없는지 확인한 뒤 읽는다(`pie.bones`).
 
 ## 4. 캡처, 렌더, 성능
 
@@ -85,6 +85,7 @@
 - 얼굴 리그(`request_auto_rigging`)와 고해상도 텍스처(`request_texture_sources`)는 MetaHuman 클라우드 요청이다. Launcher 없이 띄운 에디터도 저장된 로그인을 쓴다. 상태는 `unreal.new_object(unreal.MetaHumanIdentity).is_logged_in_to_service()` 로 본다.
 - 프리셋은 `/MetaHumanCharacter/Optional/Presets/<이름>` 에 29개 있다. 복제만 하면 `build_meta_human` 이 "리깅되지 않음", 이어서 "텍스처 없음"으로 거부한다. 리그와 텍스처를 받은 뒤 빌드한다(`metahuman.from_preset`).
 - `build_meta_human` 은 결과를 돌려주지 않는다. 실패는 로그로만 알린다(`LogMetaHumanCharacterEditor: Error:`, 메시지 로그 `MetaHuman` 이 출력 로그에 `MetaHuman: Error:` 로 복사된다). 액터 블루프린트를 먼저 쓰고 기존 블루프린트를 재사용하므로 컴포넌트 검사로는 재빌드 실패를 못 잡는다. 호출 전후로 `FLUSHLOG` 뒤 `Engine.LogSubsystem.GetLogEntries`(pattern)로 오류 줄 수를 비교한다. 엔진 호출 중 블루프린트 오류는 Python 예외로 따로 올라온다(공용 폴더 오류는 MetaHuman 로그로는 "성공"이었다).
+- 리그 상태(`GetRiggingState`)는 Python 에 없다. 고해상도 텍스처 여부는 `get_editor_property("has_high_resolution_textures")` 로 읽는다(메서드처럼 부르면 TypeError). `can_build_meta_human` 은 리그와 텍스처를 함께 본다. 텍스처가 있는데 빌드할 수 없으면 리그가 빠진 것이다. 리그를 다시 요청하면 기존 얼굴 DNA(블렌드셰이프 포함)를 바꾼다. 재개 때는 빠진 것만 요청한다(`from_preset` 의 `resume`).
 - `try_add_object_to_edit` 로 등록한 캐릭터는 끝나면 `remove_object_to_edit` 로 푼다. 등록은 편집 데이터와 얼굴 텍스처 합성 모델을 에디터에 붙잡아 둔다.
 - `BlueprintEditorLibrary.compile_blueprint` 는 성공 여부(bool)를 돌려준다. 실패면 저장하지 않는다.
 - MetaHumanCharacter 원본 에셋(`MHC_*`)은 하나에 115~120 MB 다. GitHub 파일 한도 100 MB 를 넘는다. git 에서 빼고, 필요하면 `from_preset` 으로 다시 만든다. 조립 결과(블루프린트와 메시)는 파일마다 50 MB 아래다. 조립 결과는 원본 에셋을 참조하지 않는다.
