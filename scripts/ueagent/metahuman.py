@@ -1,3 +1,4 @@
+import re
 import time
 
 import unreal
@@ -14,7 +15,7 @@ BODY_SOURCES = {
     "CHEST_BASECOLOR": "body_albedo", "CHEST_NORMAL": "body_normal", "CHEST_CAVITY": "body_cavity",
     "CHEST_UNDERWEAR_BASECOLOR": "body_albedo", "CHEST_UNDERWEAR_NORMAL": "body_normal",
 }
-SAVE_ON_COMPILE_LINE = r"\]SoC_\w+\s*$"
+SAVE_ON_COMPILE_LINE = r"(^|\])SoC_\w+\s*$"
 
 
 async def call_tool(name, **_arguments):
@@ -64,7 +65,7 @@ async def _save_on_compile():
     lines = (await _log_lines(SAVE_ON_COMPILE_LINE))[known:]
     if not lines:
         raise RuntimeError("could not read Save on Compile from the editor, nothing was built")
-    return lines[-1].rsplit("]", 1)[1].strip()
+    return re.search(r"SoC_\w+", lines[-1]).group(0)
 
 
 async def _fail_on_new_errors(known, step):
@@ -110,7 +111,7 @@ async def from_preset(preset, character, rig_type="JOINTS_ONLY", resume=False):
             subsystem.remove_object_to_edit(asset)
 
 
-async def build(character, folder, name="", pipeline="OPTIMIZED", quality="MEDIUM", common_folder=""):
+async def build(character, folder, name="", pipeline="OPTIMIZED", quality="MEDIUM"):
     save_on_compile = await _save_on_compile()
     if save_on_compile != "SoC_Never":
         raise RuntimeError(f"Save on Compile is {save_on_compile}, so the engine would save the generated blueprint before it is checked. "
@@ -127,7 +128,7 @@ async def build(character, folder, name="", pipeline="OPTIMIZED", quality="MEDIU
         subsystem.build_meta_human(asset, unreal.MetaHumanCharacterEditorBuildParameters(
             pipeline_type=getattr(unreal.MetaHumanDefaultPipelineType, pipeline),
             pipeline_quality=getattr(unreal.MetaHumanQualityLevel, quality),
-            absolute_build_path=folder, name_override=name, common_folder_path=common_folder))
+            absolute_build_path=folder, name_override=name, common_folder_path=""))
         await _fail_on_new_errors(known_errors, "the build")
         output = f"{folder}/{name}"
         blueprint_path = f"{output}/BP_{name}"

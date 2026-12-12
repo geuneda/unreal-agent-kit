@@ -94,7 +94,7 @@
 - `BlueprintEditorLibrary.compile_blueprint` 는 성공 여부(bool)를 돌려준다. 실패면 저장하지 않는다.
 - MetaHumanCharacter 원본 에셋(`MHC_*`)은 하나에 115~120 MB 다. GitHub 파일 한도 100 MB 를 넘는다. git 에서 빼고, 필요하면 `from_preset` 으로 다시 만든다. 조립 결과(블루프린트와 메시)는 파일마다 50 MB 아래다. 조립 결과는 원본 에셋을 참조하지 않는다.
 - 조립 결과는 플러그인 콘텐츠(`/MetaHumanCharacter/...`)와 Core Data 옵션 콘텐츠(그룸 텍스처, 기본 의상 머티리얼)를 참조한다. 모든 기기에 Core Data 가 있어야 한다.
-- `build_meta_human` 의 `common_folder_path` 에 프로젝트 폴더를 주면 엔진 ControlRig 오류(`Face_ControlBoard_CtrlRig` 의 "Cannot break link ...")로 실패했다. 비워 둔다.
+- `build_meta_human` 의 `common_folder_path` 에 프로젝트 폴더를 주면 엔진 ControlRig 오류(`Face_ControlBoard_CtrlRig` 의 "Cannot break link ...")로 실패했다. 비워 둔다. 공용 폴더를 주면 엔진이 공용 에셋을 그 폴더에 복제하고 조립 결과가 복제본을 참조하므로, 캐릭터 폴더와 함께 그 폴더도 저장해야 한다. 키트 `build` 는 공용 폴더를 받지 않는다. 설정 줄 읽기는 `-NOLOGTIMES` 실행처럼 시각 접두사가 없는 줄도 받는다.
 - 5.9 조립 결과의 컴포넌트는 Face(애님 `ABP_Face`), SkeletalMesh(의상), Body(애님 없음)다. GASP 동작을 입히려면 Body 에 `anim_class=ABP_GenericRetarget` 와 `component_tags=["RTG_UEFN_to_Metahuman_nrw"]`(또는 `_ovw`)를 함께 넣는다. 첫 태그가 리타기터 이름이다. 여성 체형도 `_nrw` 로 손발 뼈가 마네킹을 따라온다(발 0.2 cm, 손은 체형 차이만큼).
 - GASP 스트레이프 모드에서 시선을 돌리면 액터 yaw 는 바로 바뀌지만 보이는 몸은 루트 뼈 오프셋으로 예전 방향을 본다. 몸 방향은 메시 `root` 뼈 회전의 +Y(right vector)로 구한다. 뒤로 걸어도 몸은 돌지 않는다.
 
