@@ -193,9 +193,9 @@ async def bones(bone, world=1, player_id=None):
                            for component in pawn.get_components_by_class(unreal.ChildActorComponent)]
         for owner in [actor for actor in owners if actor]:
             for mesh in owner.get_components_by_class(unreal.SkeletalMeshComponent):
-                if mesh.does_socket_exist(bone):
+                if mesh.get_bone_index(bone) >= 0:
                     rows.append({"player_id": _player_id(pawn), "owner": owner.get_class().get_name(),
-                                 "component": mesh.get_name(), "location": _vector(mesh.get_socket_location(bone))})
+                                 "component": mesh.get_name(), "location": _vector(mesh.get_bone_transform(bone).translation)})
     return rows
 
 
@@ -215,13 +215,15 @@ async def capture(name, world=1, timeout=20.0):
 
 def _facing_yaw(pawn):
     mesh = pawn.get_editor_property("mesh") if isinstance(pawn, unreal.Character) else None
-    if mesh is None or not mesh.does_socket_exist("root"):
+    if mesh is None or mesh.get_bone_index("root") < 0:
         return pawn.get_actor_rotation().yaw
-    right = unreal.MathLibrary.get_right_vector(mesh.get_socket_rotation("root"))
+    right = unreal.MathLibrary.get_right_vector(mesh.get_bone_transform("root").rotation.rotator())
     return math.degrees(math.atan2(right.y, right.x))
 
 
 async def shot(name, player_id, world=1, distance=300.0, angle=0.0, up=20.0, fov=40.0, size=1024, mode="FinalImage"):
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
+        raise ValueError(f"capture name {name!r} may only use letters, digits, '_', '.' and '-'")
     target = _world(world)
     pawn = next((pawn for pawn in _pawns(target) if _player_id(pawn) == player_id), None)
     if pawn is None:
