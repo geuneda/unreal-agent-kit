@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import math
 import os
 import re
 import time
@@ -182,6 +184,21 @@ async def press(action=None, key=None, value=1.0, seconds=0.5, world=1, settle=1
     return {"input": action or key, "world": world, "player_id": player_id, "seconds": seconds, "moved_cm": moved}
 
 
+async def bones(bone, world=1, player_id=None):
+    rows = []
+    for pawn in _pawns(_world(world)):
+        if player_id is not None and _player_id(pawn) != player_id:
+            continue
+        owners = [pawn] + [component.get_editor_property("child_actor")
+                           for component in pawn.get_components_by_class(unreal.ChildActorComponent)]
+        for owner in [actor for actor in owners if actor]:
+            for mesh in owner.get_components_by_class(unreal.SkeletalMeshComponent):
+                if mesh.does_socket_exist(bone):
+                    rows.append({"player_id": _player_id(pawn), "owner": owner.get_class().get_name(),
+                                 "component": mesh.get_name(), "location": _vector(mesh.get_socket_location(bone))})
+    return rows
+
+
 async def console(command, world=1):
     unreal.SystemLibrary.execute_console_command(_world(world), command)
     return {"world": world, "command": command}
@@ -194,6 +211,38 @@ async def capture(name, world=1, timeout=20.0):
     unreal.SystemLibrary.execute_console_command(_world(world), f"Agent.Capture {name}")
     await _until(lambda: all(os.path.exists(path) and os.path.getmtime(path) >= started for path in files), timeout)
     return {"png": files[0]}
+
+
+def _facing_yaw(pawn):
+    mesh = pawn.get_editor_property("mesh") if isinstance(pawn, unreal.Character) else None
+    if mesh is None or not mesh.does_socket_exist("root"):
+        return pawn.get_actor_rotation().yaw
+    right = unreal.MathLibrary.get_right_vector(mesh.get_socket_rotation("root"))
+    return math.degrees(math.atan2(right.y, right.x))
+
+
+async def shot(name, player_id, world=1, distance=300.0, angle=0.0, up=20.0, fov=40.0, size=1024, mode="FinalImage"):
+    target = _world(world)
+    pawn = next((pawn for pawn in _pawns(target) if _player_id(pawn) == player_id), None)
+    if pawn is None:
+        raise ValueError(f"no pawn for player {player_id} in PIE world {world}")
+    center = pawn.get_actor_location()
+    radians = math.radians(_facing_yaw(pawn) + angle)
+    eye = unreal.Vector(center.x + math.cos(radians) * distance, center.y + math.sin(radians) * distance, center.z + up)
+    look = unreal.MathLibrary.find_look_at_rotation(eye, center)
+    result = await call_tool(SCENE_CAPTURE + "Capture", world={"refPath": target.get_path_name()}, mode=mode,
+                             camera={"location": {"x": eye.x, "y": eye.y, "z": eye.z},
+                                     "rotation": {"pitch": look.pitch, "yaw": look.yaw, "roll": 0.0},
+                                     "projectionMode": "Perspective", "fOV": fov},
+                             options={"width": size, "height": size})
+    data = (result.get("image") or {}).get("data")
+    if not data:
+        raise RuntimeError(f"capture failed: {result.get('warnings')}")
+    path = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), "Agent", f"{name}.png")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as file:
+        file.write(base64.b64decode(data))
+    return {"png": path, "warnings": result.get("warnings", [])}
 
 
 async def record_start(world=1, max_seconds=60, max_resolution=1280, frame_rate=30):
