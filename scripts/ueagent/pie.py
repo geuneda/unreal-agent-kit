@@ -184,11 +184,8 @@ async def press(action=None, key=None, value=1.0, seconds=0.5, world=1, settle=1
     return {"input": action or key, "world": world, "player_id": player_id, "seconds": seconds, "moved_cm": moved}
 
 
-def _bone_transform(mesh, bone):
-    asset = mesh.get_skeletal_mesh_asset()
-    if asset and asset.find_socket(bone):
-        raise ValueError(f"{mesh.get_name()} has a socket named {bone}, so its bone transform would include the socket offset")
-    return mesh.get_bone_transform(bone)
+def _bone_world(mesh, bone):
+    return mesh.transform_from_bone_space(bone, unreal.Vector(), unreal.Rotator())
 
 
 async def bones(bone, world=1, player_id=None):
@@ -202,7 +199,7 @@ async def bones(bone, world=1, player_id=None):
             for mesh in owner.get_components_by_class(unreal.SkeletalMeshComponent):
                 if mesh.get_bone_index(bone) >= 0:
                     rows.append({"player_id": _player_id(pawn), "owner": owner.get_class().get_name(),
-                                 "component": mesh.get_name(), "location": _vector(_bone_transform(mesh, bone).translation)})
+                                 "component": mesh.get_name(), "location": _vector(_bone_world(mesh, bone)[0])})
     return rows
 
 
@@ -224,7 +221,7 @@ def _facing_yaw(pawn):
     mesh = pawn.get_editor_property("mesh") if isinstance(pawn, unreal.Character) else None
     if mesh is None or mesh.get_bone_index("root") < 0:
         return pawn.get_actor_rotation().yaw
-    right = unreal.MathLibrary.get_right_vector(_bone_transform(mesh, "root").rotation.rotator())
+    right = unreal.MathLibrary.get_right_vector(_bone_world(mesh, "root")[1])
     return math.degrees(math.atan2(right.y, right.x))
 
 
