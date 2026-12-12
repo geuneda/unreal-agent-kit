@@ -1,3 +1,4 @@
+import math
 import re
 import time
 
@@ -16,6 +17,7 @@ BODY_SOURCES = {
     "CHEST_BASECOLOR": "body_albedo", "CHEST_NORMAL": "body_normal", "CHEST_CAVITY": "body_cavity",
     "CHEST_UNDERWEAR_BASECOLOR": "body_albedo", "CHEST_UNDERWEAR_NORMAL": "body_normal",
 }
+FLOAT32_MAX = 3.4028234663852886e38
 SAVE_ON_COMPILE_LINE = r"(^|\])SoC_\w+\s*$"
 IMPORT_PROBLEMS = r"LogMetaHumanSDK: (Error:|Warning: Failed to find expected file)|LogSavePackage: Error:"
 
@@ -291,3 +293,60 @@ async def dress(character, slots):
     finally:
         if added:
             subsystem.remove_object_to_edit(asset)
+
+
+def _linear(value):
+    if not re.fullmatch(r"#[0-9A-Fa-f]{6}", value):
+        raise ValueError(f"colors are #RRGGBB in sRGB, got {value!r}")
+    channels = [int(value[index:index + 2], 16) / 255 for index in (1, 3, 5)]
+    return unreal.LinearColor(*[c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels], 1.0)
+
+
+def _setter(material, parameter, value):
+    library = unreal.MaterialEditingLibrary
+    if isinstance(value, str) and parameter in {str(n) for n in library.get_vector_parameter_names(material)}:
+        color = _linear(value)
+        return lambda: library.set_material_instance_vector_parameter_value(material, parameter, color)
+    if (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and parameter in {str(n) for n in library.get_scalar_parameter_names(material)}):
+        number = float(value)
+        if not math.isfinite(number) or abs(number) > FLOAT32_MAX:
+            raise ValueError(f"{material.get_path_name()} parameter {parameter!r} needs a finite 32-bit float, got {value!r}")
+        return lambda: library.set_material_instance_scalar_parameter_value(material, parameter, number)
+    kind = "vector" if isinstance(value, str) else "scalar"
+    raise ValueError(f"{material.get_path_name()} has no {kind} parameter {parameter!r} for {value!r}")
+
+
+def _item_materials(instances, item_path):
+    item_folder, _, item = item_path.rpartition("/")
+    materials = []
+    for data in instances:
+        if not str(data.asset_name).startswith(f"MI_{item}_"):
+            continue
+        material = data.get_asset()
+        parent = material.get_editor_property("parent")
+        if parent and parent.get_path_name().startswith(f"{item_folder}/"):
+            materials.append(material)
+    return materials
+
+
+async def paint(blueprint, items):
+    folder = f"{blueprint.rsplit('/', 1)[0]}/Clothing"
+    registry = unreal.AssetRegistryHelpers.get_asset_registry()
+    registry.scan_paths_synchronous([folder], True)
+    instances = [data for data in registry.get_assets_by_path(folder, True)
+                 if str(data.asset_class_path.asset_name) == "MaterialInstanceConstant"]
+    painted, setters = {}, []
+    for item_path, values in items.items():
+        materials = _item_materials(instances, item_path)
+        if not materials:
+            raise ValueError(f"no material instance of {item_path} in {folder}")
+        setters.extend(_setter(material, parameter, value) for material in materials for parameter, value in values.items())
+        painted[item_path.rpartition("/")[2]] = materials
+    for setter in setters:
+        setter()
+    for material in {material.get_path_name(): material for materials in painted.values() for material in materials}.values():
+        unreal.MaterialEditingLibrary.update_material_instance(material)
+        if not unreal.EditorAssetLibrary.save_loaded_asset(material, only_if_is_dirty=False):
+            raise RuntimeError(f"could not save {material.get_path_name()}")
+    return {"blueprint": blueprint, "painted": {item: sorted(m.get_name() for m in materials) for item, materials in painted.items()}}
