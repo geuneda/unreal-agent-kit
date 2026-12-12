@@ -2,7 +2,7 @@ import time
 
 import unreal
 
-BUILD_ERRORS = r"(LogMetaHumanCharacterEditor|MetaHuman): Error:"
+METAHUMAN_ERRORS = r"(LogMetaHumanCharacterEditor|MetaHuman): Error:"
 
 
 async def call_tool(name, **_arguments):
@@ -26,10 +26,16 @@ def _buildable(character, subsystem):
         raise RuntimeError(f"{character.get_name()} cannot be built yet, the reason is in the editor log (LogMetaHumanCharacterEditor)")
 
 
-async def _build_errors():
+async def _errors():
     unreal.SystemLibrary.execute_console_command(None, "FLUSHLOG")
-    return await call_tool("Engine.LogSubsystem.GetLogEntries", logCategory="", pattern=BUILD_ERRORS,
+    return await call_tool("Engine.LogSubsystem.GetLogEntries", logCategory="", pattern=METAHUMAN_ERRORS,
                            maxEntries=0, logFilePath="", maxCharsPerEntry=300)
+
+
+async def _fail_on_new_errors(known, step):
+    new_errors = (await _errors())[known:]
+    if new_errors:
+        raise RuntimeError(f"{step} reported errors, nothing was saved: {new_errors}")
 
 
 def _rig(subsystem, asset, rig_type):
@@ -47,12 +53,16 @@ async def from_preset(preset, character, rig_type="JOINTS_ONLY", resume=False):
     asset, subsystem, added = _open(character)
     try:
         started = time.time()
+        known_errors = len(await _errors())
         if fresh:
             _rig(subsystem, asset, rig_type)
-        if not asset.get_editor_property("has_high_resolution_textures"):
-            subsystem.request_texture_sources(asset, unreal.MetaHumanCharacterTextureRequestParams(report_progress=False, blocking=True))
-        if not fresh and not subsystem.can_build_meta_human(asset, False):
+            await _fail_on_new_errors(known_errors, "auto-rigging")
+        subsystem.request_texture_sources(asset, unreal.MetaHumanCharacterTextureRequestParams(report_progress=False, blocking=True))
+        await _fail_on_new_errors(known_errors, "texture download")
+        textured = asset.get_editor_property("has_high_resolution_textures")
+        if not fresh and textured and not subsystem.can_build_meta_human(asset, False):
             _rig(subsystem, asset, rig_type)
+            await _fail_on_new_errors(known_errors, "auto-rigging")
         _buildable(asset, subsystem)
         if not library.save_asset(character, only_if_is_dirty=False):
             raise RuntimeError(f"could not save {character}")
@@ -66,21 +76,22 @@ async def build(character, folder, name, pipeline="OPTIMIZED", quality="MEDIUM",
     asset, subsystem, added = _open(character)
     try:
         _buildable(asset, subsystem)
-        known_errors = len(await _build_errors())
+        known_errors = len(await _errors())
         started = time.time()
         subsystem.build_meta_human(asset, unreal.MetaHumanCharacterEditorBuildParameters(
             pipeline_type=getattr(unreal.MetaHumanDefaultPipelineType, pipeline),
             pipeline_quality=getattr(unreal.MetaHumanQualityLevel, quality),
             absolute_build_path=folder, name_override=name, common_folder_path=common_folder))
-        new_errors = (await _build_errors())[known_errors:]
-        if new_errors:
-            raise RuntimeError(f"the build reported errors, nothing was saved: {new_errors}")
+        await _fail_on_new_errors(known_errors, "the build")
         output = f"{folder}/{name}"
+        blueprint_path = f"{output}/BP_{name}"
+        blueprint = unreal.load_asset(blueprint_path)
+        if not isinstance(blueprint, unreal.Blueprint) or not unreal.BlueprintEditorLibrary.compile_blueprint(blueprint):
+            raise RuntimeError(f"{blueprint_path} is missing or did not compile, nothing was saved")
         if not unreal.EditorAssetLibrary.save_directory(output, only_if_is_dirty=False, recursive=True):
             raise RuntimeError(f"could not save {output}")
         assets = unreal.AssetRegistryHelpers.get_asset_registry().get_assets_by_path(output, True)
-        blueprints = [str(data.package_name) for data in assets if str(data.asset_class_path.asset_name) == "Blueprint"]
-        return {"blueprints": blueprints, "assets": len(assets), "seconds": round(time.time() - started, 1)}
+        return {"blueprint": blueprint_path, "assets": len(assets), "seconds": round(time.time() - started, 1)}
     finally:
         if added:
             subsystem.remove_object_to_edit(asset)
