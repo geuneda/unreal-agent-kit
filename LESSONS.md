@@ -48,6 +48,11 @@
 - Python 이 부른 엔진 함수 안에서 블루프린트 스크립트 경고가 나면 Python 에 RuntimeError 로 올라온다. 경고를 낸 블루프린트가 다른 에셋이어도 같다. 예: 컴포넌트에 애님 클래스만 넣고 `compile_blueprint` 를 부르면 미리보기 인스턴스의 애님 블루프린트가 빈 `ComponentTags[0]` 를 읽어 실패한다. 서로 기대는 값은 한 번에 넣고 컴파일한다.
 - 블루프린트 컴포넌트 템플릿은 `SubobjectDataSubsystem.k2_gather_subobject_data_for_blueprint` 로 찾고 `SubobjectDataBlueprintFunctionLibrary.get_associated_object` 로 꺼낸다(`get_object` 는 폐기 예정). 템플릿 이름 끝에 `_GEN_VARIABLE` 이 붙는다.
 
+- 에셋 임포트(FBX): 5.9 는 Interchange 가 기본이다. 레거시 `FbxImportUI` 를 쓰려면 `Interchange.FeatureFlags.Import.FBX 0` 을 켜고 끝나면 되돌린다. 애니메이션만 들이려고 `import_mesh=False`, `mesh_type_to_import=FBXIT_ANIMATION`, `original_import_type=FBXIT_ANIMATION`, `skeleton` 을 줘도 메시가 든 FBX 는 스켈레탈 메시·피직스 에셋과 `<이름>_Anim` 을 함께 만들었다. 남는 메시와 피직스 에셋을 지우고 `_Anim` 을 원래 이름으로 바꾼다. 텍스처를 품은 FBX 는 원본 옆에 `<파일>.fbm` 폴더를 푼다. 원본 폴더를 더럽히지 않으려면 FBX 를 작업 폴더로 복사해서 들인다.
+- `AssetImportTask.save=True` 는 들인 메시만 저장하고 같이 만든 Skeleton 패키지는 저장하지 않았다. 에디터를 다시 띄우면 메시와 애니메이션이 골격을 잃는다("타깃 USkeleton 을 얻을 수 없습니다"). 첫 메시를 들인 뒤 `save_loaded_asset(mesh.skeleton)` 을 부른다. 깨진 메시 위에 다시 들이면 넘겨 준 골격을 무시하고 새 골격을 만들므로 폴더를 지우고 처음부터 들인다.
+- 같은 세션에서 에셋 폴더를 지우고 같은 이름으로 다시 만들면 `create_asset` 이 None 을 돌려줄 때가 있다(지운 객체가 메모리에 남음). 에디터를 다시 띄우고 만든다.
+- Python 에서 배열 원소 구조체를 바로 고치면 "temporary value" 오류가 난다. 배열을 `list()` 로 복사하고 원소를 꺼내 고친 뒤 다시 넣고 배열을 통째로 설정한다(`SkeletalMesh.materials` 등). `DataAssetFactory` 는 `data_asset_class` 를 줘야 원하는 데이터 에셋을 만든다. 재질 함수 핀 이름은 `get_material_function_inputs/outputs` 결과의 `get_editor_property("name")` 이다.
+
 ## 3. PIE, 네트워크, 입력
 
 - 전용 서버 PIE: `LevelEditorPlaySettings` 의 `play_net_mode=PIE_CLIENT`, `play_number_of_clients`, `run_under_one_process=True`. 서버는 숨은 월드 `UEDPIE_0`, 클라이언트는 `UEDPIE_1..N` 이다.
@@ -59,6 +64,10 @@
 - 같은 에디터에서 PIE 를 다시 시작하면 PlayerId 가 이어서 늘어난다(256, 257 다음 실행은 258, 259). PlayerId 로 고르는 값은 실행마다 달라진다. 검증은 `pie.state` 의 실제 값으로 한다.
 - 뼈 좌표: `does_socket_exist`, `get_socket_location`, `get_bone_transform(이름)` 은 모두 같은 이름의 소켓을 먼저 찾는다(`GetBoneTransform` 이 `GetSocketTransform` 을 부른다). 컴포넌트의 런타임 소켓 오버라이드도 먼저 적용된다. 뼈만 읽으려면 `transform_from_bone_space(이름, Vector(), Rotator())` 를 쓴다. 뼈 인덱스로 계산하고 리더 포즈를 따른다. 리더에 없는 뼈는 원점이 나온다. `pie.bones` 는 이때 `location: null` 과 이유를 준다.
 
+- 비신뢰 RPC 는 연결이 포화되면(`IsNetReady` 거짓) 경고 없이 버려진다(`NetDriver.cpp`). 연결의 틱당 허용량은 `CurrentNetSpeed x (1 / NetServerMaxTickRate)` 라서 기본 100 KB/s 면 30 Hz 서버에서 틱당 약 3.3 KB 다. 한 틱에 그보다 많이 몰아 보내면 뒤 RPC 가 사라진다. 송신량을 게임이 직접 예산으로 정한다면 `[/Script/OnlineSubsystemUtils.IpNetDriver] MaxClientRate`, `MaxInternetClientRate` 와 `[/Script/Engine.Player] ConfiguredInternetSpeed`, `ConfiguredLanSpeed` 를 올린다. 서버가 센 송신량과 클라이언트가 받은 양을 따로 세어 비교하면 바로 드러난다.
+- 동적 서브오브젝트(런타임에 붙인 복제 컴포넌트)의 Client RPC 는 클라이언트에 컴포넌트가 생긴 뒤 보낸다. 클라이언트 쪽 `BeginPlay` 에서 Server RPC 로 준비를 알리게 하면 순서가 맞는다.
+- `ue game` 은 엔진 인자를 앞에 두므로 접속 URL(`127.0.0.1`)을 첫 인자로 줄 수 없다. 클라이언트 접속 측정은 에디터 바이너리를 직접 `<uproject> 127.0.0.1 -game -AgentMode ...` 로 띄운다. 전용 서버는 `<uproject> <맵> -server -nullrhi -saveddirsuffix=Server` 다(쿠킹 없이 된다).
+
 ## 4. 캡처, 렌더, 성능
 
 - AgentMode 가 아닌 화면 밖 캡처 한 장은 TSR 이력이 없어 디더 노이즈가 낀다. AgentMode 의 `Agent.Capture` 와 녹화는 깨끗하다.
@@ -68,6 +77,10 @@
 - 성능 실행 중 실제 마우스가 게임 시점을 돌린다. `DefaultViewportMouseCaptureMode=NoCapture` 를 ini 덮어쓰기로 준다(`ue game` 이 한다).
 - 뷰포트 녹화는 `Saved/Recordings` 에 쌓이고 오래된 것부터 지워진다. 남길 영상은 옮긴다.
 - 영상 한 장 요약: `ffmpeg -i <영상.mp4> -vf "fps=2,scale=480:-1,tile=4x3" -frames:v 1 <요약.png>`.
+
+- `-AgentCapture` 의 화면은 월드가 시작되자마자(시간을 멈추고 비동기 작업을 기다린 뒤) 찍히고, `-AgentPerf` 구간은 그 뒤에 시작한다. 시간이 지난 장면은 이 캡처로 못 찍는다. PIE 에서 `pie.shot`(거리·높이·FOV 지정)을 쓴다.
+- 움직이는 인스턴스 수백~수천 개(ISM, 스킨드 메시)가 Lumen 장면에 들어가면 GPU 가 크게 오른다(군중 1,000에서 13 → 78 ms). `ShowFlag` 로 숨겨도 장면에는 남아 비용이 그대로라서 헷갈린다. `r.DynamicGlobalIlluminationMethod 0` 실행과 비교해 확인하고, 군중 컴포넌트의 `SetAffectDistanceFieldLighting(false)`, `SetAffectDynamicIndirectLighting(false)`, `SetVisibleInRayTracing(false)` 를 둔다.
+- AnimToTexture(실험): 데이터 에셋에 빈 텍스처 에셋을 미리 만들어 넣어야 굽는다(없으면 조용히 실패). 정적 메시 LOD0 에 축소 설정을 걸면 굽기 뒤 빌드에서 축소가 일어나 뼈 인덱스·가중치 UV 가 보간되고 정점이 가시처럼 늘어난다. 스켈레탈 메시 LOD 를 `regenerate_lod` 로 만들고 낮은 LOD 를 `convert_skeletal_mesh_to_static_mesh(mesh, path, lod)` 로 바꿔 `skeletal_lod_index` 를 맞춰 굽는다. 재질은 `MF_BoneAnimation`(재질 속성 입출력)을 쓰고 `update_material_instance_from_data_asset` 이 텍스처·UV 채널 스위치를 채운다. 인스턴스 커스텀 데이터 0, 1 이 Frame, PrevFrame 이다.
 
 ## 5. 빌드와 C++
 
