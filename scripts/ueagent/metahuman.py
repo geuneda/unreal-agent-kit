@@ -1,6 +1,8 @@
 import math
+import os
 import re
 import time
+import uuid
 
 import mhpkg
 import unreal
@@ -18,7 +20,6 @@ BODY_SOURCES = {
     "CHEST_UNDERWEAR_BASECOLOR": "body_albedo", "CHEST_UNDERWEAR_NORMAL": "body_normal",
 }
 FLOAT32_MAX = 3.4028234663852886e38
-SAVE_ON_COMPILE_LINE = r"(^|\])SoC_\w+\s*$"
 IMPORT_PROBLEMS = r"LogMetaHumanSDK: (Error:|Warning: Failed to find expected file)|LogSavePackage: Error:"
 
 
@@ -63,13 +64,23 @@ async def _errors():
     return await _log_lines(METAHUMAN_ERRORS)
 
 
-async def _save_on_compile():
-    known = len(await _log_lines(SAVE_ON_COMPILE_LINE))
-    unreal.SystemLibrary.execute_console_command(None, "GET BlueprintEditorSettings SaveOnCompile")
-    lines = (await _log_lines(SAVE_ON_COMPILE_LINE))[known:]
-    if not lines:
+def _save_on_compile():
+    name = f"Agent/save-on-compile-{uuid.uuid4().hex}.txt"
+    path = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), name)
+    unreal.SystemLibrary.execute_console_command(None, f"REDIRECTTOFILE {name} GET BlueprintEditorSettings SaveOnCompile")
+    try:
+        with open(path, "rb") as file:
+            data = file.read()
+    except OSError as error:
+        raise RuntimeError(f"could not read the Save on Compile output {path}: {error}, nothing was built") from error
+    finally:
+        if os.path.exists(path):
+            os.remove(path)
+    text = data.decode("utf-16-le", "replace") if b"S\x00o\x00C\x00_" in data else data.decode("utf-8", "replace")
+    found = re.findall(r"SoC_\w+", text)
+    if not found:
         raise RuntimeError("could not read Save on Compile from the editor, nothing was built")
-    return re.search(r"SoC_\w+", lines[-1]).group(0)
+    return found[-1]
 
 
 async def _fail_on_new_errors(known, step):
@@ -116,10 +127,6 @@ async def from_preset(preset, character, rig_type="JOINTS_ONLY", resume=False):
 
 
 async def build(character, folder, name="", pipeline="OPTIMIZED", quality="MEDIUM"):
-    save_on_compile = await _save_on_compile()
-    if save_on_compile != "SoC_Never":
-        raise RuntimeError(f"Save on Compile is {save_on_compile}, so the engine would save the generated blueprint before it is checked. "
-                           "Set Editor Preferences > Blueprint Editor > Compiler > Save on Compile to Never and build again")
     asset, subsystem, added = _open(character)
     try:
         name = name or asset.get_name()
@@ -128,6 +135,10 @@ async def build(character, folder, name="", pipeline="OPTIMIZED", quality="MEDIU
             raise RuntimeError(f"{character} is missing texture sources {missing}, run from_preset with resume=true")
         _buildable(asset, subsystem)
         known_errors = len(await _errors())
+        save_on_compile = _save_on_compile()
+        if save_on_compile != "SoC_Never":
+            raise RuntimeError(f"Save on Compile is {save_on_compile}, so the engine would save the generated blueprint before it is checked. "
+                               "Set Editor Preferences > Blueprint Editor > Compiler > Save on Compile to Never and build again")
         started = time.time()
         subsystem.build_meta_human(asset, unreal.MetaHumanCharacterEditorBuildParameters(
             pipeline_type=getattr(unreal.MetaHumanDefaultPipelineType, pipeline),
