@@ -11,7 +11,7 @@ SKILL_LIMIT = 6000
 FILE_LIMIT = 5000
 LINE_LIMIT = 600
 DOC = re.compile(r"(references|internals)/[^/]+\.md")
-CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
+CODE = re.compile(r"^(```|~~~)[\s\S]*?^\1|(?<!`)(`+)(?!`)[^\n]*?(?<!`)\2(?!`)", re.M)
 LINK = re.compile(r"\]\(([^)#:\s]+\.md)(?:#[^)\s]*)?\)")
 
 
@@ -26,9 +26,10 @@ def links(name, data):
 
 
 def problems():
-    staged = set(git("ls-files", "-z").decode("utf-8").split("\0")) - {""}
+    tree = git("write-tree").decode("utf-8").strip()
+    staged = set(git("ls-tree", "-r", "-z", "--name-only", tree).decode("utf-8").split("\0")) - {""}
     names = [SKILL, *sorted(name for name in staged if DOC.fullmatch(name))]
-    files = {name: git("show", f":{name}") for name in names}
+    files = {name: git("show", f"{tree}:{name}") for name in names}
     indexed = links(SKILL, files[SKILL])
     for name, data in files.items():
         limit = SKILL_LIMIT if name == SKILL else FILE_LIMIT
