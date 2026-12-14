@@ -1,38 +1,51 @@
 #!/usr/bin/env python3
+import posixpath
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SKILL = ROOT / "SKILL.md"
+SKILL = "SKILL.md"
 SKILL_LIMIT = 6000
 FILE_LIMIT = 5000
 LINE_LIMIT = 600
-LINK = re.compile(r"\]\(([^)#:\s]+\.md)\)")
+DOC = re.compile(r"(references|internals)/[^/]+\.md")
+CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
+LINK = re.compile(r"\]\(([^)#:\s]+\.md)(?:#[^)\s]*)?\)")
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, check=True).stdout
+
+
+def links(name, data):
+    folder = posixpath.dirname(name)
+    return {posixpath.normpath(posixpath.join(folder, link))
+            for link in LINK.findall(CODE.sub("", data.decode("utf-8")))}
 
 
 def problems():
-    docs = sorted([*ROOT.glob("references/*.md"), *ROOT.glob("internals/*.md")])
-    skill_text = SKILL.read_text(encoding="utf-8")
-    for path in [SKILL, *docs]:
-        name = path.relative_to(ROOT).as_posix()
-        data = path.read_bytes()
-        limit = SKILL_LIMIT if path == SKILL else FILE_LIMIT
+    staged = set(git("ls-files", "-z").decode("utf-8").split("\0")) - {""}
+    names = [SKILL, *sorted(name for name in staged if DOC.fullmatch(name))]
+    files = {name: git("show", f":{name}") for name in names}
+    indexed = links(SKILL, files[SKILL])
+    for name, data in files.items():
+        limit = SKILL_LIMIT if name == SKILL else FILE_LIMIT
         if len(data) > limit:
             yield f"{name}: {len(data)} bytes, limit {limit}"
         for number, line in enumerate(data.splitlines(), 1):
             if len(line) > LINE_LIMIT:
                 yield f"{name}:{number}: {len(line)} bytes, limit {LINE_LIMIT}"
-        for link in LINK.findall(data.decode("utf-8")):
-            if not (path.parent / link).is_file():
-                yield f"{name}: broken link {link}"
-        if path != SKILL and f"]({name})" not in skill_text:
+        for target in sorted(links(name, data) - staged):
+            yield f"{name}: broken link {target}"
+        if name != SKILL and name not in indexed:
             yield f"{name}: not linked from SKILL.md"
 
 
 def main():
     found = list(problems())
-    print("\n".join(found) if found else "docs within budget")
+    print("\n".join(found) if found else "staged docs within budget")
     return 1 if found else 0
 
 

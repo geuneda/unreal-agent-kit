@@ -64,5 +64,5 @@ internals/                          키트 코드를 고칠 때 읽는 내부 �
 scripts/ue                          CLI 진입점
 scripts/uekit/                      CLI 구현(프로젝트·엔진 찾기, 에디터 시작, MCP 클라이언트)
 scripts/ueagent/                    에디터 안 도우미(ue run 이 소스를 보내 실행)
-scripts/doccheck.py                 문서 예산·링크 검사(.githooks/pre-commit 이 부른다)
+scripts/doccheck.py                 스테이징된 문서의 예산·링크 검사(.githooks/pre-commit 이 부른다)
 ```
