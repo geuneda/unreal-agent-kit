@@ -30,21 +30,9 @@
 - 같은 프로젝트를 두 프로세스가 동시에 쓰면 `Saved/` 와 Zen 데이터가 겹친다. 동시 실행마다 `-ZenDataPath=` 와 `-abslog=` 를 따로 준다.
 - 맵이 떴다는 표시는 로그의 `LogLoad: Took ... to LoadMap(...)` 줄이다.
 
-## 빌드 확인 (unreal-build-diagnosis 요약)
-
-| 바꾼 것 | 가장 싼 확인 |
-|---|---|
-| `.Build.cs`, `.Target.cs`, `.uproject` 플러그인 | `Build.sh <타깃> Mac Development -Project=<프로젝트> -Mode=JsonExport -OutputFile=<json>` |
-| `.cpp` 하나 | `clangd --check=<파일>`(compile_commands.json 필요), 또는 `Build.sh ... -SingleFile=<파일>` |
-| 모듈 하나 | `Build.sh ... -Module=<모듈> -NoLink` |
-| 전체 | `ue build` |
-
-- `'X.h' file not found` 는 X.h 를 가진 모듈이 Build.cs 의존성에 없다는 뜻이다.
-- UHT 오류가 나면 컴파일 전에 멈춘다. 고치면 두 번째 오류 묶음이 나올 수 있다.
-
 ## 에디터 MCP 의 쓸 만한 툴셋
 
-`ue call list_toolsets '{}'` 로 전체를 본다. 이 키트가 쓰거나 써 볼 만한 것:
+이 키트가 쓰거나 써 볼 만한 것:
 
 | 툴셋 | 용도 |
 |---|---|
@@ -57,4 +45,4 @@
 | `Engine.LogSubsystem` | `GetLogEntries`: 실행 중 에디터의 로그를 카테고리로 읽기 |
 | `ToolsetRegistry.AgentSkillToolset` | 엔진·플러그인·프로젝트(`<프로젝트>/Skills/`)의 Markdown 스킬 목록과 본문 |
 | `MetaHumanGenerator` | MetaHuman 생성·편집(Core Data 옵션 콘텐츠 필요) |
-| `WidgetFinder`, `WidgetExecutor` | Slate 위젯 찾기와 조작(에디터 UI). 게임 입력에는 InputToolset 을 쓴다 |
+| `WidgetFinder`, `WidgetExecutor` | Slate 위젯 찾기와 조작(에디터 UI) |
