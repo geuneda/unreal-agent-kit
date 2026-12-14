@@ -5,7 +5,7 @@
 ## 함수
 
 - `world` 는 PIE 인스턴스 번호다. 전용 서버가 0(숨은 월드 `UEDPIE_0`), 클라이언트가 1..N 이다.
-- `pie.start '{"clients":2}'` 는 전용 서버 PIE(`PIE_CLIENT`, 한 프로세스)를 띄우고, 모든 월드에 플레이어 수만큼 PlayerState 가 붙은 폰이 보일 때 끝난다.
+- `pie.start '{"clients":2}'` 는 전용 서버 PIE(`PIE_CLIENT`, 한 프로세스)를 띄우고, 모든 월드에 플레이어 수만큼 PlayerState 가 붙은 폰이 보일 때 끝난다. `"level":"/Game/<경로>/<맵>"` 을 주면 그 레벨을 먼저 연다. 이미 열린 레벨이면 그대로 쓰고, 다른 레벨에 저장 안 한 변경이 있으면 열지 않고 오류를 낸다(시작 인자의 맵 경로는 [editor.md](editor.md)).
 - `pie.state` 는 월드별 폰 상태를 준다. `pie.props '{"names":"<프로퍼티>","world":0}'` 는 프로퍼티를 읽는다. `pie.console '{"command":"stat unit","world":1}'` 은 월드별 콘솔 명령이다.
 - `pie.press` 는 `action`(Enhanced Input 액션)이나 `key` 를 `seconds` 동안 누르고 월드별 이동 거리(`moved_cm`)를 돌려준다. 누르는 동안 상태를 보려면 `press` 를 백그라운드로 돌리고 `props` 를 따로 부른다. MCP 는 동시 호출을 받는다.
 - `pie.sync` 는 정지 뒤 플레이어마다 서버 대비 최대 위치 차이(cm)를 준다.
@@ -20,6 +20,8 @@
 - `ApplyInput` 을 직접 부를 때는 항목마다 액션(`refPath`)이나 키(`keyName`)와 0 이 아닌 값을 준다. `durationSeconds` 동안 누르고 뗀 뒤 끝난다.
 - 뼈 좌표: `does_socket_exist`, `get_socket_location`, `get_bone_transform(이름)` 은 같은 이름의 소켓과 런타임 소켓 오버라이드를 먼저 본다. 뼈만 읽으려면 `transform_from_bone_space(이름, Vector(), Rotator())` 를 쓴다. 리더 포즈를 따르고, 리더에 없는 뼈는 원점이 나온다.
 - 직접 스크립트에서 폰을 셀 때 클라이언트 월드의 SpectatorPawn 을 뺀다. 시작 직후에는 PlayerState 가 아직 복제되지 않아 `player_id` 가 None 일 수 있다.
+
+- UMG 버튼 처리 함수 확인(실제 입력 경로는 아님): `unreal.ObjectIterator(<버튼 클래스>)` 에는 목록에서 뺀 위젯도 GC 전까지 남으므로 소유 컨트롤러, 화면 트리에 붙은 부모 사슬, `is_visible()`, `get_is_enabled()` 로 거른다. 기본 클릭 방식(DownAndUp) 순서대로 `on_pressed`, `on_released`, `on_clicked` 를 `broadcast()` 한다. Slate 의 입력 검사는 거치지 않는다.
 
 ## 직접 쓰는 코드
 

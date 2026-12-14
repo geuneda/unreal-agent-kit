@@ -100,8 +100,21 @@ async def _end_play():
         await _until(lambda: not level_editor.is_in_play_in_editor(), 30.0)
 
 
-async def start(clients=2, net_mode="PIE_CLIENT", timeout=120.0):
+def _open_level(path):
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    if world and path in (world.get_outermost().get_name(), world.get_path_name()):
+        return
+    policy = unreal.LevelEditorUnsavedChangesPolicy.FAIL
+    if not unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).load_level(path, unsaved_changes_policy=policy):
+        raise ValueError(f"cannot open {path}: unsaved level changes or a bad path, see the editor log")
+
+
+async def start(clients=2, net_mode="PIE_CLIENT", timeout=120.0, level=None):
+    if level is not None and (not isinstance(level, str) or not level.strip()):
+        raise ValueError("level must be a level path like /Game/Maps/Name")
     await _end_play()
+    if level is not None:
+        _open_level(level.strip())
     settings = unreal.get_default_object(unreal.LevelEditorPlaySettings)
     settings.set_editor_property("play_net_mode", getattr(unreal.PlayNetMode, net_mode))
     settings.set_editor_property("play_number_of_clients", clients)

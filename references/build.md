@@ -18,3 +18,4 @@
 - 기능 폴더 include(`"Game/MyGameMode.h"`)를 못 찾으면 Build.cs 에 `PublicIncludePaths.Add(ModuleDirectory);` 를 넣는다.
 - 맥에는 Live Coding 이 없다. C++ 클래스를 바꾸면 에디터를 닫고 빌드한 뒤 다시 연다.
 - Launcher 판 엔진에는 Server 타깃이 없다. 전용 서버 빌드는 소스 빌드 엔진이 필요하다. 맥에서 Win64 로 크로스 빌드할 수 없다.
+- unity 빌드에서만 나는 이름 충돌(익명 네임스페이스의 같은 함수 이름): 평소 `ue build` 는 adaptive unity 가 작업 중인 `.cpp` 를 묶음에서 빼서 놓칠 수 있다. unity 를 쓰는 모듈이면 `ue build -DisableAdaptiveUnity` 로 작업 파일을 빼지 않는 구성에서도 확인한다.
