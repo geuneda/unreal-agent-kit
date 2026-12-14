@@ -30,6 +30,10 @@ rg -n "def make_input_action_value_of_type" Intermediate/PythonStub/unreal.py
 - `PlayerState.get_player_id` 는 없다. `get_editor_property("player_id")` 를 쓴다.
 - `SubsystemBlueprintLibrary` 는 Python 에 없다. `unreal.get_local_player_subsystem` 은 LocalPlayer 를 받는다.
 - 블루프린트 부모는 `parent_class` 로 못 읽는다. `bp.generated_class()` 나 BlueprintToolset 을 쓴다.
+- `PlayerController.get_pawn`, `k2_get_pawn` 은 없다. `get_controlled_pawn()` 을 쓴다.
+- bool 프로퍼티 이름은 `b` 를 뺀다(`bFemale` 은 `female`).
+- `unreal.Key(key_name="E")` 는 거부된다. `Key()` 를 만들고 `set_editor_property("key_name", "E")` 로 넣는다.
+- `TSoftClassPtr` 프로퍼티는 Python 에서 `Class` 라 로드한 클래스만 받는다. 무거운 블루프린트를 로드하지 않고 경로만 넣으려면 C++ 쪽을 `FSoftClassPath` 로 두고 `unreal.SoftClassPath("<경로>_C")` 를 넣는다.
 
 ## MCP 도구 인자
 

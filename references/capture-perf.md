@@ -6,6 +6,7 @@
 - 다른 월드나 정면 외형은 `pie.shot '{"name":"<이름>","player_id":256,"world":2,"angle":30}'` 다. 엔진 `SceneCaptureToolset.Capture` 로 화면 밖에서 렌더한다. 보이는 몸(루트 뼈)이 향한 쪽에서 `angle` 만큼 돈 자리에 카메라를 둔다. 시간 누적이 없어 그림자에 점 노이즈가 낀다. 외형 확인에는 충분하다. 직접 부르면 `call_tool` 결과의 `image.data` 에 PNG 가 base64 로 온다.
 - 재질 누락은 `"mode":"BaseColor"`(조명과 상관없는 알베도)로 본다. 역광이나 그림자에 묻히지 않고 엔진 기본 격자 재질이 그대로 드러난다.
 - AgentMode 가 아닌 화면 밖 캡처는 TSR 이력이 없어 디더 노이즈가 낀다. AgentMode 의 `Agent.Capture` 와 녹화는 깨끗하다.
+- 창(UMG)이 안 찍힌다: `Agent.Capture`(`pie.capture`)는 엔진이 UI 없이 찍는다. 클라이언트 월드에 콘솔 `shot showui` 를 보내면 에디터 창 전체가 `Saved/Screenshots/MacEditor/ScreenShot<번호>.png` 로 찍히니 PIE 뷰포트 영역만 잘라 쓴다(`sips -c <높이> <너비> --cropOffset <y> <x>`).
 - `-AgentCapture` 는 월드가 시작되자마자(시간을 멈추고 비동기 작업을 기다린 뒤) 찍는다. 시간이 지난 장면은 이것으로 못 찍는다. PIE 에서 `pie.shot` 을 쓴다.
 
 ## 녹화
