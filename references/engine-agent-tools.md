@@ -43,6 +43,7 @@
 | `RewindDebuggerToolset.RewindDebuggerToolset` | Rewind Debugger 녹화의 객체·이벤트·프로퍼티 스냅샷 조회(시간에 따른 좌표 확인) |
 | `BlueprintToolsets.BlueprintToolset`, `BlueprintDslToolset` | 블루프린트 변수, 부모, 컴포넌트 조회, 그래프를 텍스트로 읽기 |
 | `Engine.LogSubsystem` | `GetLogEntries`: 실행 중 에디터의 로그를 카테고리로 읽기 |
+| `FabToolset.FabToolset` | Fab 검색, 계정 라이브러리 조회, 팩 받기. [fab.md](fab.md) |
 | `ToolsetRegistry.AgentSkillToolset` | 엔진·플러그인·프로젝트(`<프로젝트>/Skills/`)의 Markdown 스킬 목록과 본문 |
 | `MetaHumanGenerator` | MetaHuman 생성·편집(Core Data 옵션 콘텐츠 필요) |
 | `WidgetFinder`, `WidgetExecutor` | Slate 위젯 찾기와 조작(에디터 UI) |

@@ -58,6 +58,7 @@ ue run pie.stop
 | 에디터 시작·종료, 로그, 메모리, 멈춤·크래시 | [references/editor.md](references/editor.md) |
 | 에디터 Python, MCP 도구, API 찾기, 도우미 추가 | [references/python-in-editor.md](references/python-in-editor.md) |
 | 블루프린트 기본값, FBX 임포트, 에셋 만들기 | [references/assets.md](references/assets.md) |
+| Fab 에셋 검색, 라이브러리 팩 받기 | [references/fab.md](references/fab.md) |
 | PIE 멀티플레이, 입력, 뼈 좌표 | [references/pie.md](references/pie.md) |
 | 전용 서버, 단독 클라이언트, 복제·RPC | [references/network.md](references/network.md) |
 | 캡처, 녹화, 성능, 렌더 비용, AnimToTexture | [references/capture-perf.md](references/capture-perf.md) |
