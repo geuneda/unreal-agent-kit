@@ -19,3 +19,4 @@
 - 맥에는 Live Coding 이 없다. C++ 클래스를 바꾸면 에디터를 닫고 빌드한 뒤 다시 연다.
 - Launcher 판 엔진에는 Server 타깃이 없다. 전용 서버 빌드는 소스 빌드 엔진이 필요하다. 맥에서 Win64 로 크로스 빌드할 수 없다.
 - unity 빌드에서만 나는 이름 충돌(익명 네임스페이스의 같은 함수 이름): 평소 `ue build` 는 adaptive unity 가 작업 중인 `.cpp` 를 묶음에서 빼서 놓칠 수 있다. unity 를 쓰는 모듈이면 `ue build -DisableAdaptiveUnity` 로 작업 파일을 빼지 않는 구성에서도 확인한다.
+- `SweepSingle*` 에서 `FCollisionQueryParams::bFindInitialOverlaps = false` 를 줘도 시작부터 겹친 물체가 맞은 것으로 나온다: 5.9 단일 쿼리는 PreFilter 만 쓰고 이 값은 PostFilter 가 처리한다. `SweepMulti*` 를 쓰고 첫 결과를 고른다.
