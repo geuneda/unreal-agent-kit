@@ -13,3 +13,8 @@
 - 송신량을 게임이 직접 예산으로 정한다면 `[/Script/OnlineSubsystemUtils.IpNetDriver] MaxClientRate`, `MaxInternetClientRate` 와 `[/Script/Engine.Player] ConfiguredInternetSpeed`, `ConfiguredLanSpeed` 를 올린다.
 - 버려지는지는 서버 송신량과 클라이언트 수신량을 따로 세어 비교하면 바로 드러난다.
 - 동적 서브오브젝트(런타임에 붙인 복제 컴포넌트)의 Client RPC 는 클라이언트에 컴포넌트가 생긴 뒤 보낸다. 클라이언트 쪽 `BeginPlay` 에서 Server RPC 로 준비를 알리게 하면 순서가 맞는다.
+
+## Steam
+
+- 맥 에디터에서 Steamworks 호출이 널 포인터로 크래시: 모듈마다 `@loader_path` 의 `libsteam_api.dylib` 를 따로 올려, `SteamShared` 가 초기화한 사본과 내 모듈의 사본이 다르다. 내 모듈에서 `SteamAPI_InitEx`·`SteamGameServer_InitEx` 를 직접 부른다.
+- `-nullrhi` 클라이언트와 최소화한 창은 위젯 `NativeTick` 이 돌지 않는다. 시간 제한과 접속 감시는 `FTSTicker` 나 서브시스템 틱에 둔다.
