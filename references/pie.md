@@ -10,6 +10,8 @@
 - `pie.press` 는 `action`(Enhanced Input 액션)이나 `key` 를 `seconds` 동안 누르고 월드별 이동 거리(`moved_cm`)를 돌려준다. 누르는 동안 상태를 보려면 `press` 를 백그라운드로 돌리고 `props` 를 따로 부른다. MCP 는 동시 호출을 받는다.
 - `pie.sync` 는 정지 뒤 플레이어마다 서버 대비 최대 위치 차이(cm)를 준다.
 - `pie.bones '{"bone":"hand_r","world":1}'` 는 폰과 자식 액터의 모든 스켈레탈 메시에서 그 뼈의 월드 좌표를 준다. 리타깃·부착이 따라오는지 좌표로 본다. 리더 포즈에 없는 뼈는 `location: null` 과 이유를 준다.
+- 폰이 없는 레벨(메뉴 등)은 `pie.start` 에 `"pawns":false` 를 준다. 싱글은 `"net_mode":"PIE_STANDALONE"`, 월드 번호는 0 이다.
+- UMG 화면: `ui.tree` 는 보이는 글자, 버튼(활성 여부), 입력 칸, 선택 칸을 준다. `ui.click '{"label":"시작","world":0}'` 는 글자가 같은 버튼을 누른다. 일부만 줄 때는 `"exact":false` 를 준다. `ui.type '{"text":"...","index":0,"commit":true}'` 는 입력 칸에 넣는다. 꺼진 버튼과 칸은 오류다. 위젯 이벤트를 직접 부르므로 Slate 의 입력 검사는 거치지 않는다.
 - 캡처와 녹화(`pie.capture`, `pie.shot`, `pie.record_start`)는 [capture-perf.md](capture-perf.md) 를 본다.
 
 ## 함정
@@ -21,7 +23,7 @@
 - 뼈 좌표: `does_socket_exist`, `get_socket_location`, `get_bone_transform(이름)` 은 같은 이름의 소켓과 런타임 소켓 오버라이드를 먼저 본다. 뼈만 읽으려면 `transform_from_bone_space(이름, Vector(), Rotator())` 를 쓴다. 리더 포즈를 따르고, 리더에 없는 뼈는 원점이 나온다.
 - 직접 스크립트에서 폰을 셀 때 클라이언트 월드의 SpectatorPawn 을 뺀다. 시작 직후에는 PlayerState 가 아직 복제되지 않아 `player_id` 가 None 일 수 있다.
 
-- UMG 버튼 처리 함수 확인(실제 입력 경로는 아님): `unreal.ObjectIterator(<버튼 클래스>)` 에는 목록에서 뺀 위젯도 GC 전까지 남으므로 소유 컨트롤러, 화면 트리에 붙은 부모 사슬, `is_visible()`, `get_is_enabled()` 로 거른다. 기본 클릭 방식(DownAndUp) 순서대로 `on_pressed`, `on_released`, `on_clicked` 를 `broadcast()` 한다. Slate 의 입력 검사는 거치지 않는다.
+- 지운 위젯은 GC 전까지 `ObjectIterator` 에 남는다. `ui.*` 는 부를 때마다 GC 를 돌린다. 직접 셀 때도 먼저 `SystemLibrary.collect_garbage()` 를 부르고 한 프레임 기다린다.
 
 ## 직접 쓰는 코드
 

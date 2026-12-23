@@ -109,7 +109,7 @@ def _open_level(path):
         raise ValueError(f"cannot open {path}: unsaved level changes or a bad path, see the editor log")
 
 
-async def start(clients=2, net_mode="PIE_CLIENT", timeout=120.0, level=None):
+async def start(clients=2, net_mode="PIE_CLIENT", timeout=120.0, level=None, pawns=True):
     if level is not None and (not isinstance(level, str) or not level.strip()):
         raise ValueError("level must be a level path like /Game/Maps/Name")
     await _end_play()
@@ -120,7 +120,8 @@ async def start(clients=2, net_mode="PIE_CLIENT", timeout=120.0, level=None):
     settings.set_editor_property("play_number_of_clients", clients)
     settings.set_editor_property("run_under_one_process", True)
     await call_tool("EditorToolset.EditorAppToolset.StartPIE", options={"playMode": "PlayMode_InViewPort"})
-    await _until(lambda: _ready(clients, clients + (1 if net_mode == "PIE_CLIENT" else 0)), timeout)
+    expected = clients + (1 if net_mode == "PIE_CLIENT" else 0)
+    await _until(lambda: _ready(clients, expected) if pawns else len(_worlds()) == expected, timeout)
     return await state()
 
 
